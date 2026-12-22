@@ -27,6 +27,15 @@ jobs:
           TEST_REDIS_URL: redis://localhost:6379/0
           TEST_DATABASE_URL: ${{ matrix.database == 'postgres' && 'postgresql+psycopg://postgres:test@localhost:5432/postgres' || '' }}
 
+  website:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && npm test && npm run build
+        working-directory: web
+
   full-setup:
     runs-on: ubuntu-latest
     steps:
@@ -43,5 +52,8 @@ jobs:
           done
           jq .view.steps case.json
           test "$(jq -r .view.outcome.status case.json)" = approved
+          curl -sf localhost:8000/api/cases/$id/history | tee history.json
+          test "$(jq -r .intact history.json)" = true
+          test "$(curl -sf localhost:8000/api/system | jq -r .queue.error)" = null
       - if: failure()
         run: docker compose logs

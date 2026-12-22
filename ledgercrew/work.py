@@ -5,8 +5,7 @@ import contextlib
 
 from langgraph.types import Command
 
-from . import cases, config
-from .graph import build_graph
+from . import cases, config, graph
 from .models import make_model
 from .seed import BUYER
 from .storage import open_checkpointer
@@ -65,14 +64,19 @@ async def process(engine, case_id: str, toolbox: Toolbox | None = None) -> None:
 async def advance(engine, case_id: str, token: str, shared: Toolbox | None = None) -> str:
     model = make_model()
     case = await asyncio.to_thread(cases.get, engine, case_id)
-    settings = {"configurable": {"thread_id": case_id}, "recursion_limit": 40}
+    if case["workflow"] != graph.WORKFLOW:
+        await asyncio.to_thread(cases.new_workflow, engine, case_id, token, graph.WORKFLOW)
+        case["answer"] = None
+    # Each version keeps its own steps. Saving a decision twice is safe, see record_decision.
+    thread = case_id if graph.WORKFLOW == 1 else f"{case_id}:v{graph.WORKFLOW}"
+    settings = {"configurable": {"thread_id": thread}, "recursion_limit": 40}
     # The servers' background tasks end with an exception group; give the real error instead.
     failure = None
     tools = contextlib.nullcontext(shared) if shared else Toolbox()
     async with tools as toolbox, open_checkpointer() as saver:
         try:
-            graph = build_graph(model, toolbox, saver)
-            state = await graph.aget_state(settings)
+            workflow = graph.build_graph(model, toolbox, saver)
+            state = await workflow.aget_state(settings)
             if state.values.get("outcome") and not state.next:
                 return "done"
             if not state.values or not state.next:
@@ -91,13 +95,13 @@ async def advance(engine, case_id: str, token: str, shared: Toolbox | None = Non
 
             # "sync" saves each step before the next one starts. The default saves in the
             # background, and a crash at the wrong moment then loses steps.
-            async for values in graph.astream(
+            async for values in workflow.astream(
                 start, settings, stream_mode="values", durability="sync"
             ):
                 view = {k: values.get(k) for k in SHOWN}
                 if not await asyncio.to_thread(cases.show, engine, case_id, token, view):
                     raise LostCase(case_id)
-            state = await graph.aget_state(settings)
+            state = await workflow.aget_state(settings)
             if state.interrupts:
                 view = {k: state.values.get(k) for k in SHOWN}
                 view["question"] = state.interrupts[0].id

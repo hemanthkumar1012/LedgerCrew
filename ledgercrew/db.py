@@ -85,6 +85,38 @@ cases = sa.Table(
     sa.Column("worker", sa.String),
     sa.Column("lease_until", sa.Float, nullable=False, default=0),
     sa.Column("error", sa.String),
+    # Times a worker took the case since the last success. A crash cannot reset it.
+    sa.Column("attempts", sa.Integer, nullable=False, server_default="0"),
+    # Version of the workflow that the saved steps belong to.
+    sa.Column("workflow", sa.Integer, nullable=False, server_default="1"),
+    # Seal of the last history entry, so that removing entries at the end is noticed.
+    sa.Column("seal", sa.String, nullable=False, server_default=""),
+)
+
+# Messages for the queue. They are written together with the change that needs them, and sent
+# afterwards. So a change is never saved without its message, even when the queue is down.
+outbox = sa.Table(
+    "outbox",
+    metadata,
+    sa.Column("id", sa.Integer, primary_key=True, autoincrement=True),
+    sa.Column("case_id", sa.String, nullable=False, index=True),
+    sa.Column("created", sa.Float, nullable=False),
+    sa.Column("sent", sa.Float),
+)
+sa.Index("outbox_unsent", outbox.c.id, sqlite_where=outbox.c.sent.is_(None),
+         postgresql_where=outbox.c.sent.is_(None))
+
+# Everything that happened to a case. Entries are only added. See history.py.
+case_events = sa.Table(
+    "case_events",
+    metadata,
+    sa.Column("case_id", sa.String, primary_key=True),
+    sa.Column("number", sa.Integer, primary_key=True),
+    sa.Column("at", sa.Float, nullable=False),
+    sa.Column("who", sa.String, nullable=False),
+    sa.Column("what", sa.String, nullable=False),
+    sa.Column("detail", sa.JSON, nullable=False),
+    sa.Column("seal", sa.String, nullable=False),
 )
 
 # The database itself refuses to approve one invoice number twice for a vendor.
@@ -115,4 +147,22 @@ def create_tables(engine: sa.Engine) -> None:
     if engine.dialect.name == "postgresql":
         with engine.begin() as conn:
             conn.execute(sa.text("CREATE EXTENSION IF NOT EXISTS vector"))
-    metadata.create_all(engine)
+    with engine.begin() as conn:
+        if engine.dialect.name == "postgresql":  # two processes may start at the same moment
+            conn.execute(sa.text("SELECT pg_advisory_xact_lock(20261223)"))
+        metadata.create_all(conn)
+        add_missing_columns(conn)
+
+
+def add_missing_columns(conn) -> None:
+    """Brings an older database up to date. It only adds, so older code can still use it."""
+    known = sa.inspect(conn)
+    for table in metadata.sorted_tables:
+        present = {c["name"] for c in known.get_columns(table.name)}
+        for column in table.columns:
+            if column.name not in present:
+                kind = column.type.compile(conn.dialect)
+                default = f" DEFAULT '{column.server_default.arg}'" if column.server_default else ""
+                null = "" if column.nullable else " NOT NULL"
+                conn.execute(sa.text(
+                    f'ALTER TABLE "{table.name}" ADD COLUMN "{column.name}" {kind}{default}{null}'))

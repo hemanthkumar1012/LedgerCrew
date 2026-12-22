@@ -5,7 +5,7 @@ import asyncio
 from celery import Celery
 from celery.signals import worker_ready
 
-from . import cases, config, db
+from . import cases, config, db, outbox
 from .work import Busy, process
 
 app = Celery("ledgercrew", broker=config.redis_url() or "redis://localhost:6379/0")
@@ -28,8 +28,9 @@ def run_case(self, case_id: str, failures: int = 0) -> None:
     except Busy:
         raise self.retry(countdown=config.lease_seconds() / 3) from None
     except Exception:
-        # The case is marked failed. Try twice more, then leave it for a person.
-        if failures >= 2 or not cases.retry(engine, case_id):
+        # The case is marked failed. Try twice more, then leave it for a person. The tries are
+        # also counted in the database, because a killed worker forgets `failures`.
+        if failures >= 2 or not cases.retry(engine, case_id, who="worker"):
             raise
         run_case.apply_async((case_id, failures + 1), countdown=5 * 2**failures)
     finally:
@@ -41,4 +42,5 @@ def pick_up_lost_cases(**_) -> None:
     engine = db.connect()
     for case_id in cases.unfinished(engine):
         run_case.delay(case_id)
+    outbox.send(engine, run_case.delay)
     engine.dispose()

@@ -5,7 +5,10 @@
                       -> failed  -> (try again)        -> queued
 
 A worker holds a case with a lease. It renews the lease while it lives, so a case held by a
-crashed worker becomes free again after a short time.
+crashed worker becomes free again after a short time. A case that keeps crashing its workers is
+given up and shown as failed.
+
+Each change, its history entry and its queue message are saved in one transaction.
 """
 
 import time
@@ -13,19 +16,28 @@ import uuid
 
 import sqlalchemy as sa
 
-from . import config, db
+from . import config, db, history
+from .graph import WORKFLOW
 
 t = db.cases
 
 
-def create(engine, name: str, document: str) -> str:
+def create(engine, name: str, document: str, who: str = "system") -> str:
     case_id = uuid.uuid4().hex[:12]
     with engine.begin() as conn:
         conn.execute(t.insert().values(
             case_id=case_id, name=name, document=document, status="queued",
-            created=time.time(), view={},
+            created=time.time(), view={}, workflow=WORKFLOW,
         ))
+        history.add(conn, case_id, who, "added", name=name)
+        _message(conn, case_id)
     return case_id
+
+
+def _message(conn, case_id: str) -> None:
+    from . import outbox  # outbox needs this module
+
+    outbox.add(conn, case_id)
 
 
 def created_last_hour(engine) -> int:
@@ -54,14 +66,27 @@ def _change(engine, *where, **values) -> bool:
 
 
 def claim(engine, case_id: str) -> str | None:
-    """Take the case. Returns a worker token, or None if someone else has it."""
+    """Take the case. Returns a worker token, or None if there is nothing to do or it is taken."""
     token, now = uuid.uuid4().hex, time.time()
-    free = sa.or_(
-        t.c.status == "queued", sa.and_(t.c.status == "running", t.c.lease_until < now)
-    )
-    ok = _change(engine, t.c.case_id == case_id, free, status="running", worker=token,
-                 lease_until=now + config.lease_seconds(), error=None)
-    return token if ok else None
+    free = sa.and_(t.c.case_id == case_id, sa.or_(
+        t.c.status == "queued", sa.and_(t.c.status == "running", t.c.lease_until < now)))
+    with engine.begin() as conn:
+        # This first change also locks the row, so the numbers read below cannot change.
+        taken = conn.execute(t.update().where(free).values(
+            status="running", worker=token, lease_until=now + config.lease_seconds(), error=None,
+            attempts=t.c.attempts + 1)).rowcount == 1
+        if not taken:
+            return None
+        attempt = conn.execute(sa.select(t.c.attempts).where(t.c.case_id == case_id)).scalar_one()
+        if attempt > config.max_attempts():
+            error = (f"The check was started {attempt - 1} times and never finished. "
+                     "Look at the worker's log before you try again.")
+            conn.execute(t.update().where(t.c.case_id == case_id).values(
+                status="failed", worker=None, error=error))
+            history.add(conn, case_id, "system", "given up", tries=attempt - 1)
+            return None
+        history.add(conn, case_id, "worker", "started", attempt=attempt)
+    return token
 
 
 def renew(engine, case_id: str, token: str) -> bool:
@@ -74,18 +99,60 @@ def show(engine, case_id: str, token: str, view: dict) -> bool:
 
 
 def finish(engine, case_id: str, token: str, status: str, error: str | None = None) -> bool:
-    return _change(engine, t.c.case_id == case_id, t.c.worker == token,
-                   status=status, worker=None, error=error)
+    success = {} if status == "failed" else {"attempts": 0}
+    with engine.begin() as conn:
+        done = conn.execute(t.update().where(t.c.case_id == case_id, t.c.worker == token).values(
+            status=status, worker=None, error=error, **success)).rowcount == 1
+        if done:
+            view = conn.execute(sa.select(t.c.view).where(t.c.case_id == case_id)).scalar_one()
+            if status == "waiting":
+                codes = sorted({f["code"] for f in view.get("findings") or []})
+                history.add(conn, case_id, "rules", "asked a person", problems=codes)
+            elif status == "done":
+                outcome = view.get("outcome") or {}
+                history.add(conn, case_id, outcome.get("decided_by", "rules"),
+                            outcome.get("status", "finished"))
+            else:
+                history.add(conn, case_id, "worker", "stopped", error=error)
+    return done
 
 
 def answer(engine, case_id: str, answer: dict) -> bool:
     """Only the first answer counts when two people click at the same moment."""
-    return _change(engine, t.c.case_id == case_id, t.c.status == "waiting",
-                   status="queued", answer=answer)
+    with engine.begin() as conn:
+        ok = conn.execute(t.update().where(t.c.case_id == case_id, t.c.status == "waiting").values(
+            status="queued", answer=answer)).rowcount == 1
+        if ok:
+            history.add(conn, case_id, answer.get("reviewer") or "person", "answered",
+                        **{k: answer[k] for k in ("action", "note", "fields") if answer.get(k)})
+            _message(conn, case_id)
+    return ok
 
 
-def retry(engine, case_id: str) -> bool:
-    return _change(engine, t.c.case_id == case_id, t.c.status == "failed", status="queued")
+def retry(engine, case_id: str, who: str = "person") -> bool:
+    """A person starts again with all tries. A worker only uses up the ones that are left."""
+    where = [t.c.case_id == case_id, t.c.status == "failed"]
+    values = {"status": "queued"}
+    if who == "worker":
+        where.append(t.c.attempts < config.max_attempts())
+    else:
+        values["attempts"] = 0
+    with engine.begin() as conn:
+        ok = conn.execute(t.update().where(*where).values(**values)).rowcount == 1
+        if ok:
+            history.add(conn, case_id, who, "tried again")
+            if who != "worker":  # a worker sends its own message, with a pause
+                _message(conn, case_id)
+    return ok
+
+
+def new_workflow(engine, case_id: str, token: str, version: int) -> None:
+    """The saved steps belong to another version of the workflow, so the check starts again."""
+    with engine.begin() as conn:
+        if conn.execute(t.update().where(t.c.case_id == case_id, t.c.worker == token).values(
+                workflow=version, answer=None)).rowcount == 1:
+            history.add(conn, case_id, "system", "started again with a new workflow",
+                        version=version)
 
 
 def working(engine) -> bool:

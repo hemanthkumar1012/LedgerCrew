@@ -6,6 +6,7 @@ x-app: &app
     REDIS_URL: redis://redis:6379/0
     DEMO: "1"
     MODEL: ${MODEL:-scripted}
+    HISTORY_KEY: ${HISTORY_KEY:-}
     GEMINI_API_KEY: ${GEMINI_API_KEY:-}
     GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
 

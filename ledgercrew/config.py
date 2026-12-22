@@ -44,6 +44,16 @@ def lease_seconds() -> float:
     return float(os.getenv("LEASE_SECONDS", "45"))
 
 
+def max_attempts() -> int:
+    """After so many tries without success, a case waits for a person."""
+    return int(os.getenv("MAX_ATTEMPTS", "4"))
+
+
+def history_key() -> bytes:
+    """With a secret key, even someone who can write to the database cannot forge the history."""
+    return os.getenv("HISTORY_KEY", "").encode() or b"no secret set"
+
+
 def max_cases_per_hour() -> int:
     return int(os.getenv("MAX_CASES_PER_HOUR", "60"))
 

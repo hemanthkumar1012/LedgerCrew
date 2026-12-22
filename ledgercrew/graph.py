@@ -19,6 +19,8 @@ from . import agents, checks, config
 from .money import rupees, to_paise
 from .tools import Toolbox
 
+# Raise this when saved steps of the old workflow cannot be continued by the new one.
+WORKFLOW = 1
 MAX_RUNS = 2  # how often one agent may run on a case
 CORRECTABLE = {"po_number"}
 

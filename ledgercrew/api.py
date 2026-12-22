@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import hmac
 import json
 import logging
@@ -12,7 +13,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import cases, config, db, documents
+from . import cases, config, db, documents, history, outbox, system
 from .money import rupees
 from .seed import fill, reset
 from .storage import open_checkpointer
@@ -38,12 +39,16 @@ async def lifespan(app: FastAPI):
             fill(engine)
     async with open_checkpointer(setup=True):
         pass
-    app.state.tools = None
-    if not config.redis_url():
-        app.state.tools = SharedToolbox()
-        for case_id in cases.unfinished(engine):
+    app.state.tools = None if config.redis_url() else SharedToolbox()
+    app.state.wake = asyncio.Event()
+    app.state.queue_error = None
+    if app.state.tools:
+        for case_id in cases.unfinished(engine):  # no other process can be working on them
             start_here(app, case_id)
+    sender = asyncio.create_task(keep_sending(app))
     yield
+    sender.cancel()
+    await asyncio.gather(sender, return_exceptions=True)
     for job in app.state.jobs:
         job.cancel()
     await asyncio.gather(*app.state.jobs, return_exceptions=True)
@@ -71,17 +76,35 @@ def start_here(app: FastAPI, case_id: str) -> None:
     task.add_done_callback(app.state.jobs.discard)
 
 
-async def send_to_queue(request: Request, case_id: str) -> None:
-    if not config.redis_url():
-        start_here(request.app, case_id)
-        return
-    from .worker import run_case
+async def keep_sending(app: FastAPI) -> None:
+    """Moves messages from the outbox to the queue: at once after a change, and every 2 seconds."""
+    engine, loop = app.state.engine, asyncio.get_running_loop()
+    if app.state.tools:
+        def publish(case_id):
+            loop.call_soon_threadsafe(start_here, app, case_id)
+    else:
+        from .worker import run_case
 
-    try:
-        await run_in_threadpool(run_case.apply_async, (case_id,), retry=False)
-    except Exception:
-        # The case is saved as queued. A worker picks it up when it starts again.
-        log.exception("could not reach the queue for case %s", case_id)
+        def publish(case_id):
+            run_case.apply_async((case_id,), retry=False)
+
+    rounds = 0
+    while True:
+        try:
+            if rounds % 10 == 0:
+                await run_in_threadpool(outbox.rescue, engine)
+            if rounds % 1800 == 0:
+                await run_in_threadpool(outbox.clean, engine)
+            await run_in_threadpool(outbox.send, engine, publish)
+            app.state.queue_error = None
+        except Exception as error:
+            if app.state.queue_error is None:  # say it once, not every 2 seconds
+                log.warning("the queue cannot be reached, messages wait: %s", error)
+            app.state.queue_error = type(error).__name__
+        rounds += 1
+        app.state.wake.clear()
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(app.state.wake.wait(), 2)
 
 
 def reviewer(x_reviewer_key: Annotated[str, Header()] = "") -> str:
@@ -119,17 +142,17 @@ def info(name: Reviewer):
             "samples": sorted(p.stem for p in (ROOT / "samples").glob("*.txt"))}
 
 
-async def open_case(request: Request, name: str, text: str) -> dict:
+async def open_case(request: Request, name: str, text: str, who: str) -> dict:
     engine = request.app.state.engine
     if await run_in_threadpool(cases.created_last_hour, engine) >= config.max_cases_per_hour():
         raise HTTPException(429, "Too many invoices in the last hour. Try again later.")
-    case_id = await run_in_threadpool(cases.create, engine, name, text)
-    await send_to_queue(request, case_id)
+    case_id = await run_in_threadpool(cases.create, engine, name, text, who)
+    request.app.state.wake.set()
     return {"case_id": case_id}
 
 
 @app.post("/api/cases", status_code=202)
-async def upload(request: Request, file: UploadFile, _: Reviewer):
+async def upload(request: Request, file: UploadFile, who: Reviewer):
     if not config.uploads():
         raise HTTPException(403, "Uploads are off here, because every visitor can see every case.")
     data = await file.read(documents.MAX_BYTES + 1)
@@ -138,7 +161,7 @@ async def upload(request: Request, file: UploadFile, _: Reviewer):
         text = await run_in_threadpool(documents.read_file, name, data)
     except documents.Unreadable as error:
         raise HTTPException(422, str(error)) from None
-    return await open_case(request, name, text)
+    return await open_case(request, name, text, who)
 
 
 @app.post("/api/samples/{name}", status_code=202)
@@ -146,7 +169,7 @@ async def use_sample(request: Request, name: str, who: Reviewer):
     if name not in info(who)["samples"]:
         raise HTTPException(404, "There is no such sample.")
     text = (ROOT / "samples" / f"{name}.txt").read_text(encoding="utf-8")
-    return await open_case(request, f"{name}.txt", text)
+    return await open_case(request, f"{name}.txt", text, who)
 
 
 @app.get("/api/cases")
@@ -195,17 +218,34 @@ async def answer_case(request: Request, case_id: str, answer: Answer, who: Revie
     })
     if not saved:
         raise HTTPException(409, "Someone else has just answered this case.")
-    await send_to_queue(request, case_id)
+    request.app.state.wake.set()
     return {"ok": True}
 
 
 @app.post("/api/cases/{case_id}/retry", status_code=202)
-async def retry_case(request: Request, case_id: str, _: Reviewer):
+async def retry_case(request: Request, case_id: str, who: Reviewer):
     await run_in_threadpool(must_get, request, case_id)
-    if not await run_in_threadpool(cases.retry, request.app.state.engine, case_id):
+    if not await run_in_threadpool(cases.retry, request.app.state.engine, case_id, who):
         raise HTTPException(409, "Only a failed case can be tried again.")
-    await send_to_queue(request, case_id)
+    request.app.state.wake.set()
     return {"ok": True}
+
+
+@app.get("/api/cases/{case_id}/history")
+def get_history(request: Request, case_id: str, _: Reviewer):
+    must_get(request, case_id)
+    found = history.read(request.app.state.engine, case_id)
+    fields = ("number", "at", "who", "what", "detail")
+    return {"entries": [{k: e[k] for k in fields} for e in found["entries"]],
+            "intact": found["broken_at"] is None, "broken_at": found["broken_at"]}
+
+
+@app.get("/api/system")
+def get_system(request: Request, _: Reviewer):
+    state = request.app.state
+    return system.overview(state.engine) | {
+        "queue": {"kind": "inside the website process" if state.tools else "Redis and Celery",
+                  "error": state.queue_error, "waiting": outbox.waiting(state.engine)}}
 
 
 @app.post("/api/demo/reset")
