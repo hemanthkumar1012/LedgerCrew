@@ -86,7 +86,8 @@ def test_hourly_limit(client, monkeypatch):
 
 
 def test_sample_names_cannot_leave_the_folder(client):
-    assert client.post("/api/samples/..%2Fpyproject", headers=KEY).status_code == 404
+    # 405 when the built website is mounted, 404 when it is not
+    assert client.post("/api/samples/..%2Fpyproject", headers=KEY).status_code in (404, 405)
 
 
 def test_lists(client):

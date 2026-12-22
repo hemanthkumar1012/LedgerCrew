@@ -125,5 +125,5 @@ class ScriptedModel(BaseChatModel):
                                       "about": "past problems"})]
         concerns = [{"what": "The document contains suspicious wording", "evidence": m.group(0)}
                     for m in PRESSURE.finditer(invoice["full_text"])]
-        return [("RiskReport", {"concerns": concerns, "sure": True,
-                                "reason": f"{len(concerns)} concern(s)"})]
+        reason = "found suspicious wording" if concerns else "nothing suspicious"
+        return [("RiskReport", {"concerns": concerns, "sure": True, "reason": reason})]

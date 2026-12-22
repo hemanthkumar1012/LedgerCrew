@@ -4,14 +4,16 @@
 
 A team of AI agents that checks supplier invoices before they are paid. It approves the clean ones and sends the rest to a person, with the reasons in plain words. Built with LangGraph, LangChain and MCP.
 
-**Status: part 1 of 5.** The agents, MCP tools, rule checks and human review work from the command line. Everything was tested with a scripted stand-in for the model. **It has not been run with a real Gemini key yet**, so there are no accuracy numbers here.
+![An invoice with a changed bank account, marked in red](docs/review.png)
+
+**Status: parts 1 to 4 of 5.** The agents, vendor memory, queue and website work. Everything was tested with a scripted stand-in for the model. **It has not been run with a real Gemini key yet**, so there are no accuracy numbers here.
 
 ```
              supervisor
            /     |      \
       reader  matcher   risk
                  |        |
-             MCP servers: procurement, vendors, ledger
+             MCP servers: procurement, vendors, ledger, memory
                  |
           rules (plain code)
            /            \
@@ -35,25 +37,43 @@ A team of AI agents that checks supplier invoices before they are paid. It appro
 
 - **Models read and match. Code decides.** An agent can add a problem but can never remove one, and no agent can approve an invoice.
 - **Invented values are caught.** Every number and ID the reader returns must be written on the document, or a person sees the case.
-- **Agents cannot write.** `record_decision` is the only tool that changes data. No agent is given it; only the last step calls it.
+- **Agents cannot write.** Two tools change data, `record_decision` and `save_note`. No agent is given them; only the last steps call them.
 - **Failing is safe.** If an agent crashes twice, or says it is not sure, a person decides.
 - **The database has the last word.** Saving checks the remaining quantity again in the same transaction, and a unique index stops one invoice number from being approved twice, even by a person.
 - **Money is whole paise**, never a float, when it is added or compared.
-- **A paused case is stored on disk**, so a person can answer later from a new process.
+- **Memory holds people's reasons, not invoice text.** When a reviewer decides, the reason is saved with a vector (pgvector). Agents and reviewers see it on the next invoice from that supplier. It is background only: the same problem still needs a person.
+- **A killed worker loses nothing.** Each step is saved before the next one starts. A worker holds a case with a lease that it keeps renewing; when it dies, another one continues from the last step. A test kills a real Celery worker to check this.
+- **An answer belongs to one question.** If two people click at once, the first counts. If a job runs again after a crash, an old answer is not used for a new question.
 
 ## Run it
 
-Needs Python 3.11 or newer.
+**Quick try** (Python 3.11+ and Node 20.19+, no database or key needed):
 
 ```bash
-pip install -e ".[dev]"
+pip install -e .
+cd web && npm install && npm run build && cd ..
+ledgercrew serve --demo --offline
+```
+
+Open http://localhost:8000.
+
+**Full setup** with PostgreSQL, Redis and a Celery worker:
+
+```bash
+docker compose up --build
+```
+
+**With Gemini:** copy `.env.example` to `.env`, add your key, and leave out `--offline`. For Docker, also set `MODEL=gemini`.
+
+`--offline` uses the scripted model in `ledgercrew/offline.py`. It is not an AI: it reads the sample format with regular expressions, and its memory matches shared words instead of meaning.
+
+**Command line only:**
+
+```bash
 ledgercrew seed
-ledgercrew check samples/01_clean.txt --offline
 ledgercrew check samples/04_bank_changed.txt --offline
 ledgercrew review <case id> reject --note "supplier did not confirm" --offline
 ```
-
-`--offline` uses the scripted model in `ledgercrew/offline.py`. It is not an AI: it reads the sample format with regular expressions. For Gemini, copy `.env.example` to `.env`, add your key and leave out `--offline`.
 
 ## Sample invoices
 
@@ -72,19 +92,22 @@ All companies, GSTINs and bank accounts are made up.
 
 ## Tests
 
-`pytest` runs 34 tests. The workflow tests use the real graph and real MCP servers; only the model is scripted. They cover every sample, sending an invoice twice, two invoices competing for the same goods, a failing or unsure agent, and a supervisor that tries to skip the checks.
+```bash
+pip install -e ".[dev]"
+pytest
+```
+
+The workflow tests use the real graph and real MCP servers; only the model is scripted. GitHub runs them on SQLite and on PostgreSQL, with a real Redis and Celery worker, and also starts the Docker setup and sends an invoice through it. To run the PostgreSQL and queue tests yourself, set `TEST_DATABASE_URL` (its tables are deleted) and `TEST_REDIS_URL` (it is emptied).
 
 ## Known limits
 
-- Reads text files only. PDF and photo upload are not built yet.
+- Reads text files and PDFs that contain text. Scans and photos are refused.
+- The website asks the server for news every second instead of keeping a connection open.
+- Reviewer keys are simple shared secrets, not accounts.
 - The GST check uses the first two digits of the GSTINs. Special cases such as SEZ units go to a person.
 - GSTINs are checked for format and check character, not looked up on the GST portal.
 - Whole-number quantities only.
-- No login yet: the command line trusts whoever runs it.
 
 ## Next
 
-2. PostgreSQL and vendor memory
-3. Background queue
-4. Website
-5. Measured comparison with a real model, and hosting
+Part 5: a measured comparison with a real model, and hosting.

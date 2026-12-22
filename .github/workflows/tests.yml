@@ -3,11 +3,45 @@ on: [push, pull_request]
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [sqlite, postgres]
+    services:
+      db:
+        image: pgvector/pgvector:pg16
+        env: { POSTGRES_PASSWORD: test }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 30
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
+        with: { python-version: "3.13" }
       - run: pip install -e ".[dev]"
       - run: ruff check .
       - run: pytest -q
+        env:
+          TEST_REDIS_URL: redis://localhost:6379/0
+          TEST_DATABASE_URL: ${{ matrix.database == 'postgres' && 'postgresql+psycopg://postgres:test@localhost:5432/postgres' || '' }}
+
+  full-setup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up --build --wait --wait-timeout 180
+      - name: Send one invoice through the website, queue and worker
+        run: |
+          curl -sf localhost:8000/ | grep -q LedgerCrew
+          id=$(curl -sf -X POST localhost:8000/api/samples/01_clean | jq -r .case_id)
+          for i in $(seq 40); do
+            curl -sf localhost:8000/api/cases/$id > case.json
+            [ "$(jq -r .status case.json)" = done ] && break
+            sleep 1
+          done
+          jq .view.steps case.json
+          test "$(jq -r .view.outcome.status case.json)" = approved
+      - if: failure()
+        run: docker compose logs

@@ -169,8 +169,8 @@ def build_graph(model: BaseChatModel, toolbox: Toolbox, checkpointer):
                 order = (await toolbox.call(
                     "get_purchase_order", po_number=match["po_number"]
                 ))["order"]
-            problems, quantities = checks.check_order(invoice, match, order)
-            found += problems
+            differences, quantities = checks.check_order(invoice, match, order)
+            found += differences
             if not match["sure"]:
                 found.append(checks.finding("unsure", f"Matcher is not sure: {match['reason']}"))
         if risk:
@@ -192,7 +192,8 @@ def build_graph(model: BaseChatModel, toolbox: Toolbox, checkpointer):
                 ))["notes"]
             except Exception:
                 pass  # helpful for the person, but not needed to decide
-        text = f"{len(found)} finding(s), a person must decide" if found else "all checks passed"
+        problems = "1 problem" if len(found) == 1 else f"{len(found)} problems"
+        text = f"found {problems}, a person must decide" if found else "all checks passed"
         return Command(goto="review" if found else "record", update={
             "findings": found, "notes": notes, "quantities": quantities, "answer": None,
             "refused": None,

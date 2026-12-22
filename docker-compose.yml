@@ -1,0 +1,42 @@
+# The full setup on one computer: docker compose up --build
+x-app: &app
+  build: .
+  environment: &env
+    DATABASE_URL: postgresql+psycopg://ledgercrew:local-only@db:5432/ledgercrew
+    REDIS_URL: redis://redis:6379/0
+    DEMO: "1"
+    MODEL: ${MODEL:-scripted}
+    GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ledgercrew
+      POSTGRES_PASSWORD: local-only
+    volumes: [records:/var/lib/postgresql/data]
+    healthcheck:
+      test: pg_isready -U ledgercrew
+      interval: 2s
+      retries: 30
+  redis:
+    image: redis:7
+  api:
+    <<: *app
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_started }
+    healthcheck:
+      test: python -c "import urllib.request as u; u.urlopen('http://localhost:8000/api/health')"
+      interval: 3s
+      retries: 30
+  worker:
+    <<: *app
+    command: celery -A ledgercrew.worker worker -c 2 --loglevel INFO
+    depends_on:
+      api: { condition: service_healthy }
+
+volumes:
+  records:
