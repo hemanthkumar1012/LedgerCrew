@@ -1,0 +1,52 @@
+# Runs only when someone with write access presses the button in the Actions tab.
+name: compare with Gemini
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: How many invoices (60 is everything)
+        default: "6"
+      pause:
+        description: Seconds to wait between two checks (raise it for a small free quota)
+        default: "5"
+
+permissions:
+  contents: read
+
+concurrency: compare
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: pip install -e .
+      # Finished invoices are kept, so the next run goes on from there.
+      - uses: actions/cache/restore@v4
+        with:
+          path: evals/results/compare-*.jsonl
+          key: compare-${{ github.run_id }}
+          restore-keys: compare-
+      - name: Compare
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          LIMIT: ${{ inputs.limit }}
+          PAUSE: ${{ inputs.pause }}
+        run: |
+          set -o pipefail
+          python -u -m evals.compare --limit "$LIMIT" --pause "$PAUSE" | tee output.txt
+          sed -n '/invoices finished by both/,$p' output.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: evals/results/compare-*.jsonl
+          key: compare-${{ github.run_id }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results
+          path: evals/results/compare-*.jsonl
+          if-no-files-found: ignore
