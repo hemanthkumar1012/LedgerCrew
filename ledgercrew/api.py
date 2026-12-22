@@ -1,5 +1,6 @@
 import asyncio
 import hmac
+import json
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -215,6 +216,12 @@ def reset_demo(request: Request):
         raise HTTPException(409, "An invoice is still being checked. Try again in a moment.")
     reset(request.app.state.engine)
     return {"ok": True}
+
+
+@app.get("/api/results")
+def results(_: Reviewer):
+    """The saved stress test, see evals/stress.py."""
+    return json.loads((ROOT / "evals" / "results" / "stress.json").read_text())
 
 
 @app.get("/api/orders")

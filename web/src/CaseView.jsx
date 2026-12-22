@@ -4,6 +4,7 @@ import { money, statusOf } from "./App.jsx";
 
 const AGENTS = {
   supervisor: "Supervisor",
+  question: "Supervisor",
   reader: "Reader",
   matcher: "Matcher",
   risk: "Risk",
@@ -100,9 +101,22 @@ function Paper({ text, findings, outcome }) {
   );
 }
 
+/** 1240 ms -> "1.2 s", and tokens when a real model was used. */
+function cost(step) {
+  if (step.ms == null) return null;
+  const tokens = step.tokens_in + step.tokens_out;
+  const time = `${(step.ms / 1000).toFixed(1)} s`;
+  return tokens ? `${time}, ${tokens.toLocaleString("en-IN")} tokens` : time;
+}
+
 function Team({ steps, status }) {
-  const last = steps.at(-1);
-  const next = last?.who === "supervisor" && last.text.match(/^next: (\w+)/)?.[1];
+  // The supervisor's last "next: matcher, risk" tells who is working now.
+  const at = steps.findLastIndex((s) => s.who === "supervisor");
+  const next = steps[at]?.text.replace("next: ", "").split(", ") ?? [];
+  const finished = steps.slice(at + 1).map((s) => s.who);
+  const working = next
+    .map((name) => (name === "decide" ? "rules" : name))
+    .filter((name) => !finished.includes(name));
   const shown = steps.filter((s) => s.who !== "supervisor");
   return (
     <section aria-live="polite">
@@ -117,14 +131,19 @@ function Team({ steps, status }) {
                 <small>{[...new Set(s.tools)].map((t) => TOOLS[t] ?? t).join(", ")}</small>
               )}
             </span>
+            <small className="cost">{cost(s)}</small>
           </li>
         ))}
-        {active(status) && (
-          <li className="working">
-            <strong>{AGENTS[next === "decide" ? "rules" : next] ?? "Team"}</strong>
-            <span>{status === "queued" ? "waiting for a free worker" : "working"}</span>
-          </li>
+        {status === "queued" && (
+          <li className="working"><strong>Team</strong><span>waiting for a free worker</span></li>
         )}
+        {status === "running" &&
+          (working.length ? working : ["ledger"]).map((name) => (
+            <li key={name} className="working">
+              <strong>{AGENTS[name]}</strong>
+              <span>working</span>
+            </li>
+          ))}
       </ul>
     </section>
   );

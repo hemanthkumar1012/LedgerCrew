@@ -1,10 +1,12 @@
 """The three working agents and the supervisor's planner."""
 
 import json
+import time
 
 from langchain.agents import create_agent
 from langchain.agents.middleware import ModelCallLimitMiddleware
 from langchain.agents.structured_output import ToolStrategy
+from langchain_core.callbacks import UsageMetadataCallbackHandler
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
 
@@ -45,27 +47,46 @@ Report a concern only if you can quote the evidence. An empty list is a good ans
 {NOTES}
 {UNTRUSTED}"""
 
-SUPERVISOR = """You lead a team that checks a supplier invoice before payment.
-- reader: reads the document
-- matcher: finds the purchase order and matches the lines
-- risk: looks for mistakes and fraud
-- decide: ends the checking; fixed rules then approve the invoice or send it to a person
-Choose one of the allowed next steps. Repeat an agent only if a new, specific question could change
-its answer. You cannot approve anything yourself."""
+SUPERVISOR = """You lead a team that checks a supplier invoice before payment. Some agents are not
+sure about their report. For each of them, ask one specific question that a new look at the records
+could answer, or ask nothing if no question would help. After that, fixed rules approve the invoice
+or send it to a person. You cannot approve anything yourself."""
 
 
-async def read_invoice(model: BaseChatModel, document: str, instruction: str) -> dict:
+class Trace(UsageMetadataCallbackHandler):
+    """Counts model calls, tokens and time for one agent run."""
+
+    def __init__(self):
+        super().__init__()
+        self.calls = 0
+        self._start = time.perf_counter()
+
+    def on_chat_model_start(self, *args, **kwargs) -> None:
+        self.calls += 1
+
+    def summary(self) -> dict:
+        used = self.usage_metadata.values()
+        return {
+            "ms": round((time.perf_counter() - self._start) * 1000),
+            "calls": self.calls,
+            "tokens_in": sum(u["input_tokens"] for u in used),
+            "tokens_out": sum(u["output_tokens"] for u in used),
+        }
+
+
+async def read_invoice(model: BaseChatModel, document: str, instruction: str,
+                       trace: Trace) -> dict:
     result = await model.with_structured_output(Invoice).ainvoke([
         SystemMessage(READER),
         HumanMessage(f"{instruction}\n\n<invoice>\n{document}\n</invoice>"),
-    ])
+    ], {"callbacks": [trace]})
     if result is None:
         raise ValueError("the reader returned nothing")
     return result.model_dump()
 
 
 async def run_agent(name: str, model: BaseChatModel, toolbox: Toolbox, instruction: str,
-                    case: dict) -> tuple[dict, list[str]]:
+                    case: dict, trace: Trace) -> tuple[dict, list[str]]:
     """Run a tool-using agent. Returns its report and the tools it called."""
     prompt, schema = {"matcher": (MATCHER, MatchReport), "risk": (RISK, RiskReport)}[name]
     agent = create_agent(
@@ -79,7 +100,7 @@ async def run_agent(name: str, model: BaseChatModel, toolbox: Toolbox, instructi
     details = json.dumps(case, ensure_ascii=False)
     result = await agent.ainvoke({"messages": [
         HumanMessage(f"{instruction}\n\n<invoice>\n{details}\n</invoice>")
-    ]})
+    ]}, {"callbacks": [trace]})
     used = [
         call["name"] for m in result["messages"] for call in getattr(m, "tool_calls", [])
         if call["name"] != schema.__name__
@@ -87,11 +108,12 @@ async def run_agent(name: str, model: BaseChatModel, toolbox: Toolbox, instructi
     return result["structured_response"].model_dump(), used
 
 
-async def plan_next(model: BaseChatModel, allowed: list[str], progress: dict) -> dict:
+async def plan_questions(model: BaseChatModel, unsure: list[str], progress: dict,
+                         trace: Trace) -> dict:
     result = await model.with_structured_output(Plan).ainvoke([
         SystemMessage(SUPERVISOR),
-        HumanMessage(json.dumps({"allowed": allowed, **progress}, ensure_ascii=False)),
-    ])
+        HumanMessage(json.dumps({"not_sure": unsure, **progress}, ensure_ascii=False)),
+    ], {"callbacks": [trace]})
     if result is None:
         raise ValueError("the supervisor returned nothing")
     return result.model_dump()

@@ -4,6 +4,7 @@ Every check returns findings. One finding is enough to send the invoice to a per
 Models can add findings but can never remove one.
 """
 
+import re
 from collections import defaultdict
 from datetime import date
 
@@ -158,6 +159,10 @@ def check_vendor(invoice: dict, vendor: dict | None, past: list[dict], case_id: 
     return found
 
 
+def words(text: str) -> set[str]:
+    return set(re.findall(r"[a-z]{3,}", text.lower()))
+
+
 def check_order(invoice: dict, report: dict, order: dict | None) -> tuple[list[dict], list[dict]]:
     """Compare with the purchase order. Returns findings and the quantities to bill.
 
@@ -193,6 +198,20 @@ def check_order(invoice: dict, report: dict, order: dict | None) -> tuple[list[d
             found.append(finding(
                 "price", f"Line {i} charges {rupees(price)} each. "
                          f"The agreed price is {target['unit_price']}",
+                line["description"],
+            ))
+        # Both checks catch a line that the matcher put on the wrong product. Without them, an
+        # expensive product hides a price that is too high (found by evals/stress.py).
+        elif price < target["unit_price_paise"] * 0.9:
+            found.append(finding(
+                "price_low", f"Line {i} charges {rupees(price)} each, far below the agreed "
+                             f"{target['unit_price']}. It may be another product",
+                line["description"],
+            ))
+        if not words(line["description"]) & words(target["description"]):
+            found.append(finding(
+                "other_product", f"Line {i} ({line['description']}) was matched to "
+                                 f"'{target['description']}', but the names have nothing in common",
                 line["description"],
             ))
         if line["gst_rate"] != target["gst_rate"]:

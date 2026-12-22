@@ -3,6 +3,7 @@ import { api, post, setKey, usePolling } from "./api.js";
 import AddInvoice from "./AddInvoice.jsx";
 import CaseView from "./CaseView.jsx";
 import Orders from "./Orders.jsx";
+import Results from "./Results.jsx";
 
 const STATUS = {
   queued: "In the queue",
@@ -112,14 +113,15 @@ function Desk({ info }) {
   const waiting = list?.filter((c) => c.status === "waiting").length;
 
   return (
-    <div className={`desk ${caseId || page === "orders" ? "open" : ""}`}>
+    <div className={`desk ${caseId || page === "orders" || page === "tests" ? "open" : ""}`}>
       <header>
         <a className="name" href="#/">LedgerCrew</a>
         <nav>
-          <a href="#/" aria-current={page !== "orders" ? "page" : undefined}>Invoices</a>
+          <a href="#/" aria-current={page === "" || caseId ? "page" : undefined}>Invoices</a>
           <a href="#/orders" aria-current={page === "orders" ? "page" : undefined}>
             Purchase orders
           </a>
+          <a href="#/tests" aria-current={page === "tests" ? "page" : undefined}>Test results</a>
         </nav>
         <button className="main" onClick={() => setAdding(true)}>Add an invoice</button>
       </header>
@@ -157,6 +159,8 @@ function Desk({ info }) {
       <main>
         {page === "orders" ? (
           <Orders />
+        ) : page === "tests" ? (
+          <Results />
         ) : caseId ? (
           <CaseView key={caseId} id={caseId} onChange={reload} />
         ) : (

@@ -150,3 +150,7 @@ def test_servers_are_kept_and_replaced_when_they_die(client):
     # A dead tool can never lead to an approval.
     assert case["status"] == "waiting"
     assert run("05_price_raised")[1]["status"] == "waiting"
+
+
+def test_saved_stress_results_are_served(client):
+    assert client.get("/api/results", headers=KEY).json()["total"]["person"] > 0

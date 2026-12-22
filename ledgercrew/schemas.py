@@ -60,9 +60,13 @@ class RiskReport(BaseModel):
     reason: str
 
 
-class Plan(BaseModel):
-    """The supervisor's next step."""
+class Question(BaseModel):
+    agent: Literal["matcher", "risk"]
+    question: str = Field(description="One specific thing to look up or compare")
 
-    next: Literal["reader", "matcher", "risk", "decide"]
-    instruction: str = Field(description="What the agent should look at, in one or two sentences")
+
+class Plan(BaseModel):
+    """What to ask agents that were not sure. Leave questions empty to stop asking."""
+
+    questions: list[Question] = []
     reason: str

@@ -1,13 +1,14 @@
 """Whole cases through the real graph and real MCP servers. Only the model is scripted."""
 
 import json
+from datetime import datetime
 from pathlib import Path
 
 import pytest
 import sqlalchemy as sa
 
 from ledgercrew import db
-from ledgercrew.graph import allowed_steps
+from ledgercrew.graph import to_run
 from ledgercrew.offline import ScriptedModel
 from ledgercrew.tools import Toolbox
 
@@ -138,42 +139,74 @@ async def test_failed_agent_means_a_person_decides(breaks, agent, records, runne
     assert result["runs"][agent] == 2  # it was tried again first
 
 
-async def test_failed_planner_does_not_stop_the_case(records, runner):
-    async with Toolbox() as toolbox:
-        result = await runner(toolbox, Broken(breaks="Plan")).check(sample("01_clean"))
-    assert result["outcome"]["status"] == "approved"
-
-
 class Unsure(ScriptedModel):
+    """The matcher is unsure until it is asked a second time."""
+
+    second_look: bool = True
+    ask: bool = True
+
     def match(self, asked, data):
         calls = super().match(asked, data)
         if calls[0][0] == "MatchReport":
-            calls[0][1]["sure"] = False
+            calls[0][1]["sure"] = self.second_look and "Compare the wording" in asked
         return calls
 
-
-async def test_unsure_agent_means_a_person_decides(records, runner):
-    async with Toolbox() as toolbox:
-        result = await runner(toolbox, Unsure()).check(sample("01_clean"))
-    assert found_codes(result) == {"unsure"}
-
-
-class Pushy(ScriptedModel):
-    """A supervisor that always tries to finish at once."""
-
     def plan(self, asked, data):
-        return [("Plan", {"next": "decide", "instruction": "", "reason": "skip the checks"})]
+        questions = [{"agent": "matcher", "question": "Compare the wording of line 1."}]
+        return [("Plan", {"questions": questions if self.ask else [], "reason": "no question"})]
 
 
-async def test_supervisor_cannot_skip_a_check(records, runner):
+async def test_matcher_and_risk_run_at_the_same_time(records, runner, monkeypatch):
+    monkeypatch.setenv("SCRIPTED_DELAY", "0.3")
     async with Toolbox() as toolbox:
-        result = await runner(toolbox, Pushy()).check(sample("01_clean"))
+        result = await runner(toolbox).check(sample("01_clean"))
+    steps = {s["who"]: s for s in result["steps"]}
+    alone = steps["matcher"]["ms"] + steps["risk"]["ms"]
+    ends = [datetime.fromisoformat(steps[n]["at"]) for n in ("reader", "rules")]
+    assert steps["matcher"]["calls"] == steps["risk"]["calls"] == 2
+    assert (ends[1] - ends[0]).total_seconds() * 1000 < alone * 0.8
     assert result["runs"] == {"reader": 1, "matcher": 1, "risk": 1}
 
 
-def test_unsure_agent_runs_at_most_twice():
-    case = {"invoice": {}, "match": {"sure": False}, "risk": {"sure": True},
-            "runs": {"reader": 1, "matcher": 1, "risk": 1}}
-    assert allowed_steps(case) == ["matcher", "decide"]
-    case["runs"]["matcher"] = 2
-    assert allowed_steps(case) == ["decide"]
+async def test_a_good_question_settles_the_doubt(records, runner):
+    async with Toolbox() as toolbox:
+        result = await runner(toolbox, Unsure()).check(sample("01_clean"))
+    assert result["outcome"]["status"] == "approved"
+    assert result["runs"] == {"reader": 1, "matcher": 2, "risk": 1}  # risk is not disturbed
+    assert any("Compare the wording" in s["text"] for s in result["steps"])
+
+
+@pytest.mark.parametrize("model, runs", [
+    (Unsure(second_look=False), 2),  # asked once more, then never again
+    (Unsure(ask=False), 1),
+])
+async def test_agent_that_stays_unsure_means_a_person_decides(model, runs, records, runner):
+    async with Toolbox() as toolbox:
+        result = await runner(toolbox, model).check(sample("01_clean"))
+    assert found_codes(result) == {"unsure"}
+    assert result["runs"]["matcher"] == runs
+
+
+async def test_broken_planner_does_not_stop_the_case(records, runner):
+    class BrokenPlan(Unsure):
+        def plan(self, asked, data):
+            raise TimeoutError
+
+    async with Toolbox() as toolbox:
+        result = await runner(toolbox, BrokenPlan()).check(sample("01_clean"))
+    assert found_codes(result) == {"unsure"}
+
+
+async def test_one_agent_fails_while_the_other_works(records, runner):
+    """Both write their results at the same time, and neither gets lost."""
+    async with Toolbox() as toolbox:
+        result = await runner(toolbox, Broken(breaks="RiskReport")).check(sample("05_price_raised"))
+    assert found_codes(result) == {"agent_failed", "price"}
+
+
+def test_only_agents_without_a_report_run():
+    assert to_run({}) == ["reader"]
+    assert to_run({"invoice": {}}) == ["matcher", "risk"]
+    assert to_run({"invoice": {}, "match": {"sure": True}}) == ["risk"]
+    assert to_run({"invoice": {}, "match": {}, "runs": {"risk": 2}}) == []
+    assert to_run({"runs": {"reader": 2}}) == []

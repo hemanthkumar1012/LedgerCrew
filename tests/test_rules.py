@@ -82,3 +82,14 @@ def test_line_that_fits_nothing_is_not_billed(invoice):
     found, quantities = checks.check_order(invoice, report, order)
     assert codes(found) == {"not_ordered"}
     assert quantities == []
+
+
+def test_line_on_the_wrong_product(invoice):
+    """An overpriced pen must not hide behind the price of an expensive monitor."""
+    order = {"po_number": "PO-1001", "vendor_gstin": invoice["supplier_gstin"], "lines": [
+        {"line_no": 1, "description": "24 inch monitor", "received": 99, "already_billed": 0,
+         "unit_price_paise": 900000, "unit_price": "₹9,000.00", "gst_rate": 18}]}
+    invoice["lines"] = invoice["lines"][1:]
+    report = {"line_matches": [{"invoice_line": 1, "po_line": 1}]}
+    found, _ = checks.check_order(invoice, report, order)
+    assert codes(found) == {"price_low", "other_product"}

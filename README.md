@@ -11,11 +11,11 @@ A team of AI agents that checks supplier invoices before they are paid. It appro
 **Status: parts 1 to 4 of 5.** The agents, vendor memory, queue and website work. Everything was tested with a scripted stand-in for the model. **It has not been run with a real Gemini key yet**, so there are no accuracy numbers here.
 
 ```
-             supervisor
-           /     |      \
-      reader  matcher   risk
-                 |        |
-             MCP servers: procurement, vendors, ledger, memory
+             supervisor ----> reader
+              /      \
+        matcher      risk          (at the same time)
+              \      /
+       MCP servers: procurement, vendors, ledger, memory
                  |
           rules (plain code)
            /            \
@@ -28,18 +28,55 @@ A team of AI agents that checks supplier invoices before they are paid. It appro
 
 | Part | Job |
 |---|---|
-| **Supervisor** | Picks the next agent and tells it what to look at. Code gives it a list of allowed steps, so it cannot skip a check or loop for ever. |
+| **Supervisor** | Sends out the agents. When one is not sure, a model asks it one specific question. Code decides which agents must run, so no check can be skipped or repeated for ever. |
 | **Reader** | Copies the details from the invoice. |
 | **Matcher** | Finds the purchase order with MCP tools and says which invoice line belongs to which order line. |
 | **Risk** | Looks up the supplier and past invoices, and reports suspicious wording or patterns. |
 | **Rules** | Compares prices, quantities, sums, GST, bank details and duplicates. No model is used. |
 | **Person** | Approves, rejects, or corrects the PO number. |
 
+## Stress test: what if the model is wrong?
+
+Models make mistakes, so `evals/stress.py` makes them on purpose. Each run takes a generated invoice, damages the agent's answer in one way, and sends it through the real graph, MCP servers and rules. A wrong payment is a bad invoice that gets approved, or a good one stored with a wrong number, total, order or quantity.
+
+| What the model does wrong | Runs | Wrong payments | Without the document check |
+|---|---|---|---|
+| Misreads one digit of an amount | 500 | 0 | 1 |
+| Takes another number from the page | 500 | 0 | 0 |
+| Misreads a GSTIN, bank account or invoice number | 500 | 0 | 46 |
+| Leaves out a value or a line | 482 | 0 | 0 |
+| “Corrects” the invoice and hides the problem | 272 | 0 | 272 |
+| Matches a line to the wrong product | 500 | 0 | 0 |
+| Picks the wrong purchase order | 500 | 0 | 0 |
+| Makes up an order number | 500 | 0 | 0 |
+| Misses a suspicious sentence | 500 | 0 | 0 |
+| **All** | **4,254** | **0** | **319** |
+
+The last column repeats the test without comparing the reader's values with the text on the document.
+
+- **It found a real gap.** When the matcher put an overpriced keyboard on the order line of a ₹9,000 monitor, the price check saw nothing and the invoice was approved. Two rules were added: item names must share a word, and a price far below the agreed one needs a person. The table is from new random invoices.
+- **One mistake still gets through.** If the risk agent misses a suspicious sentence, no rule notices. In those runs the invoice was right in every other way, so the money was right but the warning was lost.
+- **No AI is used here.** The table shows what happens after a mistake, not how often a real model makes one. The mistakes are the kinds I thought of; a real model may find others.
+
+```bash
+python -m evals.stress --runs 5000 --seed 100000    # about 20 minutes, no key needed
+```
+
+## One agent or a team?
+
+`evals/compare.py` runs 60 invoices (24 clean, 36 with 12 kinds of problems, two layouts) through a single agent with the same model and tools, and through LedgerCrew. It counts wrong approvals, model calls, tokens and seconds. It needs a Gemini key and **has not been run yet**, so there is no result here.
+
+```bash
+python -m evals.compare --limit 6    # a small try
+python -m evals.compare              # everything; run it again if a free quota stops it
+```
+
 ## Design choices
 
 - **Models read and match. Code decides.** An agent can add a problem but can never remove one, and no agent can approve an invoice.
 - **Invented values are caught.** Every number and ID the reader returns must be written on the document, or a person sees the case.
 - **Agents cannot write.** Two tools change data, `record_decision` and `save_note`. No agent is given them; only the last steps call them.
+- **Every step is traced.** Each agent run stores its time, model calls, tokens and tools, and the website shows them.
 - **Failing is safe.** If an agent crashes twice, or says it is not sure, a person decides.
 - **The database has the last word.** Saving checks the remaining quantity again in the same transaction, and a unique index stops one invoice number from being approved twice, even by a person.
 - **Money is whole paise**, never a float, when it is added or compared.
@@ -118,7 +155,7 @@ This small version has no Redis and no PostgreSQL. The backend checks one invoic
 
 ## Next
 
-Part 5: a measured comparison with a real model.
+Part 5: run the comparison with a real model and put the result here, whatever it is.
 
 ## Author
 

@@ -1,6 +1,6 @@
 """The workflow.
 
-    supervisor <-> reader, matcher, risk
+    supervisor <-> reader, then matcher and risk at the same time
         |
       decide --> record            (nothing wrong)
         |
@@ -22,23 +22,30 @@ from .tools import Toolbox
 MAX_RUNS = 2  # how often one agent may run on a case
 CORRECTABLE = {"po_number"}
 
-DEFAULT_INSTRUCTION = {
+REPORT = {"reader": "invoice", "matcher": "match", "risk": "risk"}  # where each answer is kept
+
+FIRST_TASK = {
     "reader": "Read this invoice.",
     "matcher": "Find the purchase order and match every line.",
     "risk": "Look for signs of a mistake or fraud.",
 }
 
 
+def merge(old: dict, new: dict) -> dict:
+    """Two agents can write at the same time. None removes a key."""
+    return {k: v for k, v in {**(old or {}), **new}.items() if v is not None}
+
+
 class Case(TypedDict, total=False):
     case_id: str
     document: str
     our_gstin: str
-    instruction: str
+    asks: dict  # agent name -> what the supervisor wants from it
     invoice: dict | None
     match: dict | None
     risk: dict | None
-    failed: dict  # agent name -> error
-    runs: dict  # agent name -> number of runs
+    failed: Annotated[dict, merge]  # agent name -> error
+    runs: Annotated[dict, merge]  # agent name -> number of runs
     findings: list[dict]
     quantities: list[dict]
     notes: list[dict]  # what people decided about this vendor before
@@ -49,90 +56,94 @@ class Case(TypedDict, total=False):
 
 
 def step(who: str, text: str, **extra) -> list[dict]:
-    now = datetime.now(UTC).isoformat(timespec="seconds")
+    now = datetime.now(UTC).isoformat(timespec="milliseconds")
     return [{"who": who, "text": text, "at": now, **extra}]
 
 
-def allowed_steps(case: Case) -> list[str]:
-    """The model picks from this list, so it cannot skip a check or loop for ever."""
-    runs, failed = case.get("runs", {}), case.get("failed", {})
-    reports = {
-        "reader": case.get("invoice"), "matcher": case.get("match"), "risk": case.get("risk"),
-    }
-    if reports["reader"] is None:
-        return ["decide"] if "reader" in failed and runs["reader"] >= MAX_RUNS else ["reader"]
-    waiting = [
+def to_run(case: Case) -> list[str]:
+    """Agents that must still run. Code decides this, so no model can skip a check."""
+    runs = case.get("runs", {})
+    names = ["reader"] if case.get("invoice") is None else ["matcher", "risk"]
+    return [n for n in names if case.get(REPORT[n]) is None and runs.get(n, 0) < MAX_RUNS]
+
+
+def to_ask_again(case: Case) -> list[str]:
+    """Agents that are not sure and may answer one more question."""
+    return [
         name for name in ("matcher", "risk")
-        if reports[name] is None and runs.get(name, 0) < MAX_RUNS
+        if (case.get(REPORT[name]) or {"sure": True})["sure"] is False
+        and case["runs"][name] < MAX_RUNS
     ]
-    if waiting:
-        return waiting
-    unsure = [
-        name for name in ("matcher", "risk")
-        if reports[name] and not reports[name]["sure"] and runs[name] < MAX_RUNS
-    ]
-    return [*unsure, "decide"]
 
 
 def build_graph(model: BaseChatModel, toolbox: Toolbox, checkpointer):
     async def supervisor(case: Case) -> Command[Literal["reader", "matcher", "risk", "decide"]]:
-        allowed = allowed_steps(case)
-        if len(allowed) == 1:  # nothing to choose, so no model call
-            choice = {"next": allowed[0], "reason": "the only step left", "instruction": ""}
-        else:
-            progress = {k: case.get(k) for k in ("invoice", "match", "risk", "failed", "runs")}
-            try:
-                choice = await agents.plan_next(model, allowed, progress)
-            except Exception as error:
-                choice = {"next": allowed[0], "instruction": "",
-                          "reason": f"planner failed ({type(error).__name__}), fixed order used"}
-            if choice["next"] not in allowed:
-                choice = {"next": allowed[0], "instruction": "",
-                          "reason": f"'{choice['next']}' is not allowed now"}
-        name = choice["next"]
-        return Command(goto=name, update={
-            "instruction": choice["instruction"] or DEFAULT_INSTRUCTION.get(name, ""),
-            "steps": step("supervisor", f"next: {name} ({choice['reason']})"),
+        waiting = to_run(case)
+        if waiting:  # nothing to choose, so no model call. Several agents run at the same time.
+            return Command(goto=waiting, update={
+                "asks": {name: FIRST_TASK[name] for name in waiting},
+                "steps": step("supervisor", f"next: {', '.join(waiting)}"),
+            })
+        unsure = to_ask_again(case)
+        if not unsure:
+            return Command(goto="decide", update={"steps": step("supervisor", "next: decide")})
+
+        trace = agents.Trace()
+        try:
+            progress = {k: case.get(k) for k in ("invoice", "match", "risk")}
+            plan = await agents.plan_questions(model, unsure, progress, trace)
+            asks = {q["agent"]: q["question"] for q in plan["questions"] if q["agent"] in unsure}
+            reason = plan["reason"]
+        except Exception as error:
+            asks, reason = {}, f"could not plan ({type(error).__name__})"
+        text = "; ".join(f"asks {name}: {question}" for name, question in asks.items()) or reason
+        return Command(goto=list(asks) or ["decide"], update={
+            "asks": asks,
+            "steps": step("supervisor", f"next: {', '.join(asks) or 'decide'}")
+            + step("question", text, **trace.summary()),
         })
 
-    def count(case: Case, name: str) -> dict:
-        return {**case.get("runs", {}), name: case.get("runs", {}).get(name, 0) + 1}
-
-    def failure(case: Case, name: str, error: Exception) -> dict:
+    def failure(case: Case, name: str, error: Exception, trace) -> dict:
         text = f"{type(error).__name__}: {error}"[:300]
         return {
-            "runs": count(case, name),
-            "failed": {**case.get("failed", {}), name: text},
-            "steps": step(name, f"failed: {text}"),
+            "runs": {name: case.get("runs", {}).get(name, 0) + 1},
+            "failed": {name: text},
+            "steps": step(name, f"failed: {text}", **trace.summary()),
         }
 
-    def success(case: Case, name: str) -> dict:
+    def success(case: Case, name: str, report: dict, text: str, trace, **extra) -> dict:
         return {
-            "runs": count(case, name),
-            "failed": {k: v for k, v in case.get("failed", {}).items() if k != name},
+            "runs": {name: case.get("runs", {}).get(name, 0) + 1},
+            "failed": {name: None},
+            REPORT[name]: report,
+            "steps": step(name, text, **trace.summary(), **extra),
         }
 
     async def reader(case: Case) -> dict:
+        trace = agents.Trace()
         try:
-            invoice = await agents.read_invoice(model, case["document"], case["instruction"])
+            invoice = await agents.read_invoice(
+                model, case["document"], case["asks"]["reader"], trace
+            )
         except Exception as error:
-            return failure(case, "reader", error)
-        return {**success(case, "reader"), "invoice": invoice,
-                "steps": step("reader", f"read invoice {invoice['invoice_number']}")}
+            return failure(case, "reader", error, trace)
+        return success(case, "reader", invoice, f"read invoice {invoice['invoice_number']}", trace)
 
-    def worker(name: str, key: str):
+    def worker(name: str):
         async def run(case: Case) -> dict:
             given = dict(case["invoice"])
             if name == "risk":
                 given["full_text"] = case["document"]
+            if case.get(REPORT[name]):
+                given["your_last_report"] = case[REPORT[name]]
+            trace = agents.Trace()
             try:
                 report, used = await agents.run_agent(
-                    name, model, toolbox, case["instruction"], given
+                    name, model, toolbox, case["asks"][name], given, trace
                 )
             except Exception as error:
-                return failure(case, name, error)
-            return {**success(case, name), key: report,
-                    "steps": step(name, report["reason"], tools=used)}
+                return failure(case, name, error, trace)
+            return success(case, name, report, report["reason"], trace, tools=used)
         return run
 
     async def decide(case: Case) -> Command[Literal["record", "review"]]:
@@ -218,10 +229,10 @@ def build_graph(model: BaseChatModel, toolbox: Toolbox, checkpointer):
             fields = {k: v for k, v in answer.get("fields", {}).items() if k in CORRECTABLE}
             if fields:
                 return Command(goto="matcher", update={
-                    "instruction": f"A person says the right purchase order is "
-                                   f"{fields['po_number']}. Match the lines to it.",
+                    "asks": {"matcher": f"A person says the right purchase order is "
+                                        f"{fields['po_number']}. Match the lines to it."},
                     "match": None,
-                    "runs": {**case["runs"], "matcher": 0},
+                    "runs": {"matcher": 0},
                     "refused": None,
                     "steps": step("person", f"{who}: the order is {fields['po_number']}. {note}"),
                 })
@@ -282,8 +293,8 @@ def build_graph(model: BaseChatModel, toolbox: Toolbox, checkpointer):
     graph = StateGraph(Case)
     graph.add_node("supervisor", supervisor)
     graph.add_node("reader", reader)
-    graph.add_node("matcher", worker("matcher", "match"))
-    graph.add_node("risk", worker("risk", "risk"))
+    graph.add_node("matcher", worker("matcher"))
+    graph.add_node("risk", worker("risk"))
     graph.add_node("decide", decide)
     graph.add_node("review", review)
     graph.add_node("record", record)

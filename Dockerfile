@@ -11,6 +11,7 @@ COPY pyproject.toml ./
 COPY ledgercrew ledgercrew
 RUN pip install --no-cache-dir -e .
 COPY samples samples
+COPY evals/results evals/results
 COPY --from=web /web/dist web/dist
 RUN useradd --create-home crew
 USER crew

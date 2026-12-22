@@ -82,9 +82,7 @@ class ScriptedModel(BaseChatModel):
         })]
 
     def plan(self, asked, _):
-        allowed = json.loads(asked)["allowed"]
-        choice = "decide" if "decide" in allowed else allowed[0]
-        return [("Plan", {"next": choice, "instruction": "", "reason": "scripted order"})]
+        return [("Plan", {"questions": [], "reason": "nothing more to ask"})]
 
     def match(self, asked, data):
         invoice = json.loads(asked.split("<invoice>")[1].split("</invoice>")[0])

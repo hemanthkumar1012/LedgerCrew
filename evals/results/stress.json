@@ -1,0 +1,89 @@
+{
+  "runs": 5000,
+  "seed": 100000,
+  "with_rules": {
+    "no mistake": {
+      "right payment": 186,
+      "person": 314
+    },
+    "wrong_digit": {
+      "person": 500
+    },
+    "wrong_number": {
+      "person": 500
+    },
+    "wrong_id": {
+      "person": 500
+    },
+    "lost_value": {
+      "person": 467,
+      "right payment": 15
+    },
+    "tidied_up": {
+      "person": 272
+    },
+    "wrong_line": {
+      "person": 500
+    },
+    "wrong_order": {
+      "person": 500
+    },
+    "invented_order": {
+      "person": 500
+    },
+    "saw_nothing": {
+      "warning missed": 500
+    }
+  },
+  "total": {
+    "right payment": 15,
+    "person": 3739,
+    "warning missed": 500,
+    "wrong booking": 0,
+    "wrong payment": 0
+  },
+  "without_document_check": {
+    "no mistake": {
+      "right payment": 186,
+      "person": 314
+    },
+    "wrong_digit": {
+      "person": 499,
+      "wrong booking": 1
+    },
+    "wrong_number": {
+      "person": 500
+    },
+    "wrong_id": {
+      "person": 454,
+      "wrong booking": 43,
+      "wrong payment": 3
+    },
+    "lost_value": {
+      "person": 467,
+      "right payment": 15
+    },
+    "tidied_up": {
+      "wrong payment": 272
+    },
+    "wrong_line": {
+      "person": 500
+    },
+    "wrong_order": {
+      "person": 500
+    },
+    "invented_order": {
+      "person": 500
+    },
+    "saw_nothing": {
+      "warning missed": 500
+    }
+  },
+  "total_without_document_check": {
+    "right payment": 15,
+    "person": 3420,
+    "warning missed": 500,
+    "wrong booking": 44,
+    "wrong payment": 275
+  }
+}

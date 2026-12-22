@@ -118,11 +118,12 @@ aside li a[aria-current] { background: var(--paper); }
 .decide summary { cursor: pointer; padding: .375rem 0; }
 .decide details form { display: grid; grid-template-columns: 1fr auto; gap: .375rem .75rem; }
 .decide details label { grid-column: 1 / -1; }
-.team li { display: grid; grid-template-columns: 5.5rem 1fr; gap: .75rem; padding: .5rem 0; border-top: 1px solid var(--rule); font-size: .9375rem; overflow-wrap: anywhere; }
+.team li { display: grid; grid-template-columns: 5.5rem 1fr auto; gap: .75rem; padding: .5rem 0; border-top: 1px solid var(--rule); font-size: .9375rem; overflow-wrap: anywhere; }
 .team li strong { font-weight: 600; }
 .team small { display: block; color: var(--soft); font-size: .875rem; }
+.team .cost { white-space: nowrap; }
 .team .bad span { color: var(--pencil); }
-.working span::after { content: "..."; animation: wait 1.2s steps(4) infinite; display: inline-block; overflow: hidden; vertical-align: bottom; width: 0; }
+.working span::after { content: "..."; animation: wait 1.2s steps(4) infinite; display: inline-block; overflow: hidden; vertical-align: bottom; white-space: nowrap; width: 0; }
 @keyframes wait { to { width: 1.25em; } }
 
 /* orders */
@@ -135,6 +136,13 @@ th, td { padding: .5rem .75rem; border: 1px solid var(--rule); text-align: right
 th { font-weight: 600; }
 th:first-child, td:first-child { text-align: left; width: 45%; white-space: normal; min-width: 11rem; }
 .over { color: var(--pencil); font-weight: 700; }
+
+/* test results */
+.results { max-width: 760px; display: grid; gap: 1.25rem; }
+.results p, .results li { max-width: 68ch; }
+.results td, .results th { white-space: normal; }
+.results .bad { color: var(--pencil); font-weight: 700; }
+.results .good { color: var(--green); font-weight: 700; }
 
 /* add */
 dialog { width: min(34rem, calc(100vw - 2rem)); padding: 1.5rem; border: 1px solid var(--ink); border-radius: 4px; color: inherit; background: var(--ledger); }
