@@ -88,6 +88,12 @@ def retry(engine, case_id: str) -> bool:
     return _change(engine, t.c.case_id == case_id, t.c.status == "failed", status="queued")
 
 
+def working(engine) -> bool:
+    with engine.connect() as conn:
+        query = sa.select(t.c.case_id).where(t.c.status.in_(("queued", "running"))).limit(1)
+        return conn.execute(query).first() is not None
+
+
 def unfinished(engine) -> list[str]:
     """Cases that should be moving but may have lost their queue message."""
     lost = sa.or_(

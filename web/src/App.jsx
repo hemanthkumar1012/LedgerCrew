@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, setKey, usePolling } from "./api.js";
+import { api, post, setKey, usePolling } from "./api.js";
 import AddInvoice from "./AddInvoice.jsx";
 import CaseView from "./CaseView.jsx";
 import Orders from "./Orders.jsx";
@@ -32,6 +32,7 @@ function useHash() {
 
 export default function App() {
   const [info, setInfo] = useState(null);
+  const [slow, setSlow] = useState(false);
   const [problem, setProblem] = useState(null);
 
   const load = () =>
@@ -42,7 +43,11 @@ export default function App() {
       },
       setProblem,
     );
-  useEffect(() => void load(), []);
+  useEffect(() => {
+    load();
+    const timer = setTimeout(() => setSlow(true), 2500);
+    return () => clearTimeout(timer);
+  }, []);
 
   if (problem?.status === 401) return <KeyForm onDone={load} />;
   if (problem)
@@ -53,7 +58,13 @@ export default function App() {
         <button onClick={load}>Try again</button>
       </main>
     );
-  return info ? <Desk info={info} /> : null;
+  if (info) return <Desk info={info} />;
+  return slow ? (
+    <main className="alone" role="status">
+      <h1>LedgerCrew</h1>
+      <p>The server is waking up. After a quiet time this can take about a minute.</p>
+    </main>
+  ) : null;
 }
 
 function KeyForm({ onDone }) {
@@ -86,6 +97,17 @@ function Desk({ info }) {
   const { data: list, error, reload } = usePolling("/cases", (rows) =>
     rows.some((r) => r.status === "queued" || r.status === "running") ? 1200 : 5000,
   );
+  const [resetError, setResetError] = useState(null);
+  async function startAgain() {
+    try {
+      await post("/demo/reset");
+      setResetError(null);
+      location.hash = "/";
+      reload();
+    } catch (problem) {
+      setResetError(problem.message);
+    }
+  }
   const caseId = page.startsWith("case/") ? page.slice(5) : null;
   const waiting = list?.filter((c) => c.status === "waiting").length;
 
@@ -125,6 +147,12 @@ function Desk({ info }) {
             </li>
           ))}
         </ul>
+        {info.demo && list?.length > 0 && (
+          <div className="again">
+            <button onClick={startAgain}>Clear the demo</button>
+            {resetError && <p className="error" role="alert">{resetError}</p>}
+          </div>
+        )}
       </aside>
       <main>
         {page === "orders" ? (
@@ -136,7 +164,7 @@ function Desk({ info }) {
         )}
       </main>
       {adding && (
-        <AddInvoice samples={info.samples} onClose={() => setAdding(false)}
+        <AddInvoice samples={info.samples} uploads={info.uploads} onClose={() => setAdding(false)}
           onAdded={(id) => {
             setAdding(false);
             reload();

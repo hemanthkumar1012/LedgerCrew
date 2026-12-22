@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from . import cases, config, db, documents
 from .money import rupees
-from .seed import fill
+from .seed import fill, reset
 from .storage import open_checkpointer
 from .work import Busy, process
 
@@ -27,6 +27,7 @@ async def lifespan(app: FastAPI):
         raise RuntimeError("Set REVIEWERS=name:key, or DEMO=1 for sample data that anyone may use")
     engine = app.state.engine = db.connect()
     app.state.jobs = set()
+    app.state.free = asyncio.Semaphore(config.local_jobs())
     db.create_tables(engine)
     if config.demo():
         with engine.connect() as conn:
@@ -50,7 +51,8 @@ def start_here(app: FastAPI, case_id: str) -> None:
 
     async def job():
         try:
-            await process(app.state.engine, case_id)
+            async with app.state.free:
+                await process(app.state.engine, case_id)
         except Busy:
             await asyncio.sleep(config.lease_seconds() / 3)
             start_here(app, case_id)
@@ -105,6 +107,7 @@ def health(request: Request):
 @app.get("/api/info")
 def info(name: Reviewer):
     return {"reviewer": name, "demo": config.demo(), "scripted": config.scripted(),
+            "uploads": config.uploads(),
             "model": "scripted" if config.scripted() else config.gemini_model(),
             "samples": sorted(p.stem for p in (ROOT / "samples").glob("*.txt"))}
 
@@ -120,6 +123,8 @@ async def open_case(request: Request, name: str, text: str) -> dict:
 
 @app.post("/api/cases", status_code=202)
 async def upload(request: Request, file: UploadFile, _: Reviewer):
+    if not config.uploads():
+        raise HTTPException(403, "Uploads are off here, because every visitor can see every case.")
     data = await file.read(documents.MAX_BYTES + 1)
     name = Path(file.filename or "invoice").name[:80]
     try:
@@ -193,6 +198,16 @@ async def retry_case(request: Request, case_id: str, _: Reviewer):
     if not await run_in_threadpool(cases.retry, request.app.state.engine, case_id):
         raise HTTPException(409, "Only a failed case can be tried again.")
     await send_to_queue(request, case_id)
+    return {"ok": True}
+
+
+@app.post("/api/demo/reset")
+def reset_demo(request: Request):
+    if not config.demo():
+        raise HTTPException(404, "Only the demo can be reset.")
+    if cases.working(request.app.state.engine):
+        raise HTTPException(409, "An invoice is still being checked. Try again in a moment.")
+    reset(request.app.state.engine)
     return {"ok": True}
 
 

@@ -59,6 +59,14 @@ def seed(url: str | None = None) -> None:
     engine.dispose()
 
 
+def reset(engine) -> None:
+    """Back to the sample data, without touching the tables themselves."""
+    with engine.begin() as conn:
+        for table in reversed(db.metadata.sorted_tables):
+            conn.execute(table.delete())
+    fill(engine)
+
+
 def fill(engine) -> None:
     with engine.begin() as conn:
         conn.execute(db.vendors.insert(), VENDORS)

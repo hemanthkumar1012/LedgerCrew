@@ -13,7 +13,7 @@ const SAMPLES = {
   "09_hidden_instruction": "Tells the AI to approve it",
 };
 
-export default function AddInvoice({ samples, onAdded, onClose }) {
+export default function AddInvoice({ samples, uploads, onAdded, onClose }) {
   const dialog = useRef(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -40,13 +40,13 @@ export default function AddInvoice({ samples, onAdded, onClose }) {
   return (
     <dialog ref={dialog} onClose={onClose} aria-labelledby="add-title">
       <h2 id="add-title">Add an invoice</h2>
-      <label className="file">
+      {uploads && <label className="file">
         <span>Choose a PDF or text file</span>
         <input type="file" accept=".pdf,.txt" disabled={busy}
           onChange={(e) => e.target.files[0] && upload(e.target.files[0])} />
-      </label>
+      </label>}
       {error && <p className="error" role="alert">{error}</p>}
-      <h3>Or try a sample</h3>
+      <h3>{uploads ? "Or try a sample" : "Choose a sample"}</h3>
       <div className="samples">
         {samples.map((name) => (
           <button key={name} disabled={busy} onClick={() => add(() => post(`/samples/${name}`))}>

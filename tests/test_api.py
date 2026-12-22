@@ -96,3 +96,28 @@ def test_lists(client):
     assert client.get("/api/cases", headers=KEY).json()[0]["invoice_number"] == "SS/26/211"
     order = client.get("/api/orders", headers=KEY).json()[0]
     assert order["po_number"] == "PO-1001" and order["lines"][0]["billed"] == 40
+
+
+def test_uploads_can_be_turned_off(client, monkeypatch):
+    monkeypatch.setenv("UPLOADS", "0")
+    assert upload(client, "a.txt", sample("01_clean")).status_code == 403
+    assert client.post("/api/samples/01_clean", headers=KEY).status_code == 202
+
+
+def test_only_the_demo_can_be_reset(client, monkeypatch):
+    case_id = client.post("/api/samples/01_clean", headers=KEY).json()["case_id"]
+    wait(client, case_id, "done")
+    assert client.post("/api/demo/reset", headers=KEY).status_code == 404
+    monkeypatch.setenv("DEMO", "1")
+    assert client.post("/api/demo/reset").status_code == 200
+    assert client.get("/api/cases").json() == []
+    # The same sample is clean again for the next visitor.
+    case_id = client.post("/api/samples/01_clean").json()["case_id"]
+    assert wait(client, case_id, "done")["view"]["outcome"]["status"] == "approved"
+
+
+def test_reset_waits_for_a_running_case(client, monkeypatch):
+    monkeypatch.setenv("DEMO", "1")
+    case_id = client.post("/api/samples/01_clean").json()["case_id"]
+    assert client.post("/api/demo/reset").status_code == 409
+    wait(client, case_id, "done")

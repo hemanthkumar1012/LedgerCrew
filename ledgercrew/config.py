@@ -20,6 +20,16 @@ def demo() -> bool:
     return os.getenv("DEMO") == "1"
 
 
+def uploads() -> bool:
+    """Turned off on the public demo, where every visitor sees every case."""
+    return os.getenv("UPLOADS", "1") == "1"
+
+
+def local_jobs() -> int:
+    """Cases checked at the same time when there is no Redis. Each one starts 4 MCP servers."""
+    return int(os.getenv("LOCAL_JOBS", "1"))
+
+
 def reviewers() -> dict[str, str]:
     """REVIEWERS=asha:key1,ravi:key2 -> {key: name}"""
     pairs = (p.split(":", 1) for p in os.getenv("REVIEWERS", "").split(",") if ":" in p)
