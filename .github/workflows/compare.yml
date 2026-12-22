@@ -6,6 +6,9 @@ on:
       limit:
         description: How many invoices (60 is everything)
         default: "6"
+      model:
+        description: Gemini model
+        default: gemini-3.8-flash
       pause:
         description: Seconds to wait between two checks (raise it for a small free quota)
         default: "5"
@@ -33,6 +36,7 @@ jobs:
       - name: Compare
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ inputs.model }}
           LIMIT: ${{ inputs.limit }}
           PAUSE: ${{ inputs.pause }}
         run: |

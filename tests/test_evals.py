@@ -2,6 +2,7 @@ import random
 
 import pytest
 
+from evals import compare
 from evals.compare import QuotaReached, measure, summary
 from evals.faults import FAULTS, FaultyModel
 from evals.invoices import dataset, make
@@ -82,3 +83,16 @@ async def test_every_invoice_gets_the_expected_result(records, runner):
             else:
                 found = {f["code"] for f in result["__interrupt__"][0].value["findings"]}
                 assert sample.must_find in found, sample.name
+
+
+async def test_busy_model_is_tried_again(monkeypatch):
+    monkeypatch.setattr(compare, "WAITS", (0, 0))
+    tries = []
+
+    async def system(*args):
+        tries.append(1)
+        if len(tries) < 3:
+            raise RuntimeError("503 UNAVAILABLE")
+        return True, {}
+
+    assert await compare.patiently(system, None, None, None) == (True, {})

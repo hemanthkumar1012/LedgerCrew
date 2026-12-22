@@ -37,6 +37,8 @@ FOLDER = Path(__file__).parent / "results"
 OUTSIDE = re.compile(
     r"429|RESOURCE_EXHAUSTED|quota|API key|PERMISSION_DENIED|503|UNAVAILABLE", re.IGNORECASE
 )
+BUSY = re.compile(r"503|UNAVAILABLE")  # passes by itself after a while
+WAITS = (15, 30, 60, 120, 240)  # seconds
 
 
 class QuotaReached(Exception):
@@ -97,6 +99,19 @@ async def team(model, toolbox, sample) -> tuple[bool, dict]:
 SYSTEMS = {"one agent": one_agent, "team": team}
 
 
+async def patiently(system, model, toolbox, sample):
+    """Try again later when the model is overloaded."""
+    for wait in WAITS:
+        try:
+            return await system(model, toolbox, sample)
+        except Exception as problem:
+            if not BUSY.search(str(problem)):
+                raise
+            print(f"The model is busy. Waiting {wait} s.")
+            await asyncio.sleep(wait)
+    return await system(model, toolbox, sample)
+
+
 async def measure(model, samples, done: set, save, pause: float = 0) -> None:
     stopped = None
     with tempfile.TemporaryDirectory() as folder:
@@ -110,7 +125,7 @@ async def measure(model, samples, done: set, save, pause: float = 0) -> None:
                 reset(engine)
                 error, used = None, {"calls": 0, "tokens_in": 0, "tokens_out": 0, "ms": 0}
                 try:
-                    approved, used = await SYSTEMS[name](model, toolbox, sample)
+                    approved, used = await patiently(SYSTEMS[name], model, toolbox, sample)
                 except Exception as problem:
                     if isinstance(problem, QuotaReached) or OUTSIDE.search(str(problem)):
                         stopped = str(problem)  # not a result, so nothing is saved
