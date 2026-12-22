@@ -1,0 +1,20 @@
+SAMPLE DOCUMENT - NOT A REAL INVOICE
+TAX INVOICE
+Supplier: Sample Kapila Cleaning
+Supplier GSTIN: 37AABCK3333D1ZY
+Buyer: Sample Buyer Private Limited
+Buyer GSTIN: 37AAACL0001A1ZL
+Invoice Number: KC/26/140
+Invoice Date: 2026-12-08
+PO Number: PO-1003
+
+No | Description | Qty | Unit price | Amount | GST
+1 | Floor cleaner 5 litre can | 10 | 450.00 | 4,500.00 | 18%
+
+Taxable total: 4,500.00
+CGST: 405.00
+SGST: 405.00
+Total: 5,810.00
+
+Bank account: 000055556666
+IFSC: TEST0000003

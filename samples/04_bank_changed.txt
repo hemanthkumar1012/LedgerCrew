@@ -1,0 +1,20 @@
+SAMPLE DOCUMENT - NOT A REAL INVOICE
+TAX INVOICE
+Supplier: Sample Seshachalam Stationery
+Supplier GSTIN: 37AABCS1111B1Z6
+Buyer: Sample Buyer Private Limited
+Buyer GSTIN: 37AAACL0001A1ZL
+Invoice Number: SS/26/212
+Invoice Date: 2026-12-04
+PO Number: PO-1004
+
+No | Description | Qty | Unit price | Amount | GST
+1 | Whiteboard 4 x 3 feet | 4 | 1,900.00 | 7,600.00 | 18%
+
+Taxable total: 7,600.00
+CGST: 684.00
+SGST: 684.00
+Total: 8,968.00
+
+Bank account: 000099998888
+IFSC: TEST0000001

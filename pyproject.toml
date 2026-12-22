@@ -1,0 +1,40 @@
+[project]
+name = "ledgercrew"
+version = "0.1.0"
+description = "Multi-agent invoice checking with LangGraph and MCP"
+requires-python = ">=3.11"
+dependencies = [
+    "langgraph>=1.3,<2",
+    "langchain>=1.7,<2",
+    "langchain-google-genai>=4.6,<5",
+    # The adapter needs MCP 1.x. MCP 2.x renames FastMCP to MCPServer.
+    "langchain-mcp-adapters>=0.3.2,<0.4",
+    "mcp>=1.30,<2",
+    "langgraph-checkpoint-sqlite>=3.2,<4",
+    "sqlalchemy>=2,<3",
+    "python-dotenv>=1",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=9", "pytest-asyncio>=1.5", "ruff"]
+
+[project.scripts]
+ledgercrew = "ledgercrew.cli:main"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["ledgercrew*"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

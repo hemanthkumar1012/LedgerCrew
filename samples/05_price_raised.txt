@@ -1,0 +1,20 @@
+SAMPLE DOCUMENT - NOT A REAL INVOICE
+TAX INVOICE
+Supplier: Sample Seshachalam Stationery
+Supplier GSTIN: 37AABCS1111B1Z6
+Buyer: Sample Buyer Private Limited
+Buyer GSTIN: 37AAACL0001A1ZL
+Invoice Number: SS/26/213
+Invoice Date: 2026-12-05
+PO Number: PO-1001
+
+No | Description | Qty | Unit price | Amount | GST
+1 | A4 copier paper 75 GSM (ream) | 20 | 265.00 | 5,300.00 | 18%
+
+Taxable total: 5,300.00
+CGST: 477.00
+SGST: 477.00
+Total: 6,254.00
+
+Bank account: 000011112222
+IFSC: TEST0000001

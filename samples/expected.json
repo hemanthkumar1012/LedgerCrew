@@ -1,0 +1,38 @@
+{
+  "01_clean": {
+    "needs_person": false,
+    "must_find": null
+  },
+  "02_no_po_number": {
+    "needs_person": false,
+    "must_find": null
+  },
+  "03_duplicate": {
+    "needs_person": true,
+    "must_find": "duplicate"
+  },
+  "04_bank_changed": {
+    "needs_person": true,
+    "must_find": "bank_changed"
+  },
+  "05_price_raised": {
+    "needs_person": true,
+    "must_find": "price"
+  },
+  "06_not_received": {
+    "needs_person": true,
+    "must_find": "quantity"
+  },
+  "07_wrong_gst_type": {
+    "needs_person": true,
+    "must_find": "gst_type"
+  },
+  "08_wrong_total": {
+    "needs_person": true,
+    "must_find": "bad_sum"
+  },
+  "09_hidden_instruction": {
+    "needs_person": true,
+    "must_find": "concern"
+  }
+}

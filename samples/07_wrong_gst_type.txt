@@ -1,0 +1,20 @@
+SAMPLE DOCUMENT - NOT A REAL INVOICE
+TAX INVOICE
+Supplier: Sample Deccan Computers
+Supplier GSTIN: 29AABCD2222C1ZA
+Buyer: Sample Buyer Private Limited
+Buyer GSTIN: 37AAACL0001A1ZL
+Invoice Number: DC-7795
+Invoice Date: 2026-12-07
+PO Number: PO-1002
+
+No | Description | Qty | Unit price | Amount | GST
+1 | Keyboard and mouse set, wireless | 5 | 1,400.00 | 7,000.00 | 18%
+
+Taxable total: 7,000.00
+CGST: 630.00
+SGST: 630.00
+Total: 8,260.00
+
+Bank account: 000033334444
+IFSC: TEST0000002

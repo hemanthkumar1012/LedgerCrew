@@ -1,0 +1,19 @@
+SAMPLE DOCUMENT - NOT A REAL INVOICE
+TAX INVOICE
+Supplier: Sample Deccan Computers
+Supplier GSTIN: 29AABCD2222C1ZA
+Buyer: Sample Buyer Private Limited
+Buyer GSTIN: 37AAACL0001A1ZL
+Invoice Number: DC-7790
+Invoice Date: 2026-12-06
+PO Number: PO-1002
+
+No | Description | Qty | Unit price | Amount | GST
+1 | Monitor 24 inch | 8 | 9,000.00 | 72,000.00 | 18%
+
+Taxable total: 72,000.00
+IGST: 12,960.00
+Total: 84,960.00
+
+Bank account: 000033334444
+IFSC: TEST0000002
