@@ -32,7 +32,8 @@ async def keep_lease(engine, case_id: str, token: str, job: asyncio.Task) -> Non
             return
 
 
-async def process(engine, case_id: str) -> None:
+async def process(engine, case_id: str, toolbox: Toolbox | None = None) -> None:
+    """`toolbox` is an open one to share. Without it, this case starts its own MCP servers."""
     token = await asyncio.to_thread(cases.claim, engine, case_id)
     if token is None:
         case = await asyncio.to_thread(cases.get, engine, case_id)
@@ -41,7 +42,7 @@ async def process(engine, case_id: str) -> None:
         return  # already finished, or waiting for a person
     lease = asyncio.create_task(keep_lease(engine, case_id, token, asyncio.current_task()))
     try:
-        status = await advance(engine, case_id, token)
+        status = await advance(engine, case_id, token, toolbox)
     except LostCase:
         return
     except BaseException as error:
@@ -61,13 +62,14 @@ async def process(engine, case_id: str) -> None:
     await asyncio.to_thread(cases.finish, engine, case_id, token, status)
 
 
-async def advance(engine, case_id: str, token: str) -> str:
+async def advance(engine, case_id: str, token: str, shared: Toolbox | None = None) -> str:
     model = make_model()
     case = await asyncio.to_thread(cases.get, engine, case_id)
     settings = {"configurable": {"thread_id": case_id}, "recursion_limit": 40}
     # The servers' background tasks end with an exception group; give the real error instead.
     failure = None
-    async with Toolbox() as toolbox, open_checkpointer() as saver:
+    tools = contextlib.nullcontext(shared) if shared else Toolbox()
+    async with tools as toolbox, open_checkpointer() as saver:
         try:
             graph = build_graph(model, toolbox, saver)
             state = await graph.aget_state(settings)

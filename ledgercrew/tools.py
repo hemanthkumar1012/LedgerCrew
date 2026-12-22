@@ -1,5 +1,8 @@
 """Starts the MCP servers and hands out their tools."""
 
+import asyncio
+import contextlib
+import logging
 import os
 import sys
 from contextlib import AsyncExitStack
@@ -9,6 +12,7 @@ from langchain_mcp_adapters.tools import load_mcp_tools
 
 from . import config
 
+log = logging.getLogger("ledgercrew")
 SERVERS = ("procurement", "vendors", "ledger", "memory")
 
 # The only tools each agent can see. The writing tools, record_decision and save_note, are in
@@ -63,3 +67,48 @@ class Toolbox:
         if result.isError:
             raise ToolError(f"{tool}: {result.content[0].text if result.content else 'failed'}")
         return result.structuredContent
+
+
+class SharedToolbox:
+    """Keeps the MCP servers running between cases. Starting them is slow on a small machine."""
+
+    def __init__(self):
+        self._ready = asyncio.get_running_loop().create_future()
+        self._broken = asyncio.Event()
+        self._closing = False
+        # One task opens and closes the servers, because their connections require that.
+        self._owner = asyncio.create_task(self._run())
+
+    async def _run(self) -> None:
+        while not self._closing:
+            try:
+                async with Toolbox() as toolbox:
+                    self._ready.set_result(toolbox)
+                    await self._broken.wait()
+            except Exception:
+                # Stopping during the start can turn the cancel into another error.
+                if self._closing:
+                    return
+                log.exception("the MCP servers stopped")
+                await asyncio.sleep(1)
+            self._renew()
+
+    def _renew(self) -> None:
+        if self._ready.done():
+            self._ready = asyncio.get_running_loop().create_future()
+        self._broken = asyncio.Event()
+
+    async def get(self) -> Toolbox:
+        return await asyncio.wait_for(asyncio.shield(self._ready), 120)
+
+    def restart(self) -> None:
+        """After a failed case the servers may be the reason, so the next case gets new ones."""
+        if self._ready.done():
+            self._ready = asyncio.get_running_loop().create_future()
+            self._broken.set()
+
+    async def close(self) -> None:
+        self._closing = True
+        self._owner.cancel()
+        with contextlib.suppress(BaseException):
+            await self._owner

@@ -1,4 +1,7 @@
 import io
+import os
+import signal
+import subprocess
 import time
 
 import pytest
@@ -121,3 +124,29 @@ def test_reset_waits_for_a_running_case(client, monkeypatch):
     case_id = client.post("/api/samples/01_clean").json()["case_id"]
     assert client.post("/api/demo/reset").status_code == 409
     wait(client, case_id, "done")
+
+
+def test_servers_are_kept_and_replaced_when_they_die(client):
+    """Without Redis the MCP servers stay open. If they are killed, the next case gets new ones."""
+    def servers():
+        found = subprocess.run(["pgrep", "-P", str(os.getpid()), "-f", "mcp_servers"],
+                               capture_output=True, text=True, check=False)
+        return set(map(int, found.stdout.split()))
+
+    def run(name):
+        case_id = client.post(f"/api/samples/{name}", headers=KEY).json()["case_id"]
+        return case_id, wait(client, case_id, "done", "failed", "waiting")
+
+    run("01_clean")
+    first = servers()
+    run("02_no_po_number")
+    assert len(first) == 4 and servers() == first
+    for pid in first:
+        os.kill(pid, signal.SIGKILL)
+    case_id, case = run("04_bank_changed")
+    if case["status"] == "failed":
+        client.post(f"/api/cases/{case_id}/retry", headers=KEY)
+        case = wait(client, case_id, "waiting")
+    # A dead tool can never lead to an approval.
+    assert case["status"] == "waiting"
+    assert run("05_price_raised")[1]["status"] == "waiting"

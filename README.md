@@ -4,6 +4,8 @@
 
 A team of AI agents that checks supplier invoices before they are paid. It approves the clean ones and sends the rest to a person, with the reasons in plain words. Built with LangGraph, LangChain and MCP.
 
+**[Live demo](https://ledgercrew.vercel.app)** (sample invoices and a scripted model, not an AI; the free server may need a minute to wake up)
+
 ![An invoice with a changed bank account, marked in red](docs/review.png)
 
 **Status: parts 1 to 4 of 5.** The agents, vendor memory, queue and website work. Everything was tested with a scripted stand-in for the model. **It has not been run with a real Gemini key yet**, so there are no accuracy numbers here.
@@ -99,6 +101,12 @@ pytest
 
 The workflow tests use the real graph and real MCP servers; only the model is scripted. GitHub runs them on SQLite and on PostgreSQL, with a real Redis and Celery worker, and also starts the Docker setup and sends an invoice through it. To run the PostgreSQL and queue tests yourself, set `TEST_DATABASE_URL` (its tables are deleted) and `TEST_REDIS_URL` (it is emptied).
 
+## Hosting
+
+The live demo runs on free plans: the website on Vercel, the backend as one Docker container on Render. `web/vercel.json` sends the website's `/api` calls to Render.
+
+This small version has no Redis and no PostgreSQL. The backend checks one invoice at a time and keeps its data in SQLite, which is lost when the server restarts or sleeps. Uploads are off, because every visitor sees every case. The full version is the Docker setup above.
+
 ## Known limits
 
 - Reads text files and PDFs that contain text. Scans and photos are refused.
@@ -110,4 +118,4 @@ The workflow tests use the real graph and real MCP servers; only the model is sc
 
 ## Next
 
-Part 5: a measured comparison with a real model, and hosting.
+Part 5: a measured comparison with a real model.

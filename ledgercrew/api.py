@@ -15,6 +15,7 @@ from . import cases, config, db, documents
 from .money import rupees
 from .seed import fill, reset
 from .storage import open_checkpointer
+from .tools import SharedToolbox
 from .work import Busy, process
 
 log = logging.getLogger("ledgercrew")
@@ -36,13 +37,17 @@ async def lifespan(app: FastAPI):
             fill(engine)
     async with open_checkpointer(setup=True):
         pass
+    app.state.tools = None
     if not config.redis_url():
+        app.state.tools = SharedToolbox()
         for case_id in cases.unfinished(engine):
             start_here(app, case_id)
     yield
     for job in app.state.jobs:
         job.cancel()
     await asyncio.gather(*app.state.jobs, return_exceptions=True)
+    if app.state.tools:
+        await app.state.tools.close()
     engine.dispose()
 
 
@@ -52,12 +57,13 @@ def start_here(app: FastAPI, case_id: str) -> None:
     async def job():
         try:
             async with app.state.free:
-                await process(app.state.engine, case_id)
+                await process(app.state.engine, case_id, await app.state.tools.get())
         except Busy:
             await asyncio.sleep(config.lease_seconds() / 3)
             start_here(app, case_id)
         except Exception:
             log.exception("case %s failed", case_id)
+            app.state.tools.restart()
 
     task = asyncio.create_task(job())
     app.state.jobs.add(task)
