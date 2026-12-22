@@ -5,39 +5,22 @@ import os
 import uuid
 from pathlib import Path
 
-from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.types import Command
 
 from . import config
 from .graph import build_graph
+from .models import MissingKey, make_model
 from .seed import BUYER, seed
+from .storage import open_checkpointer
 from .tools import Toolbox
-
-
-def make_model(offline: bool):
-    if offline:
-        from .offline import ScriptedModel
-
-        return ScriptedModel()
-    from langchain_google_genai import ChatGoogleGenerativeAI
-
-    key = os.getenv("GEMINI_API_KEY")
-    if not key:
-        raise SystemExit("Set GEMINI_API_KEY in .env, or add --offline to use the scripted model.")
-    return ChatGoogleGenerativeAI(
-        model=config.gemini_model(), google_api_key=key, timeout=60, max_retries=3
-    )
 
 
 async def run(args) -> None:
     if args.offline:
         print("Offline: a scripted model is used, not an AI.\n")
-    model = make_model(args.offline)
+    model = make_model()
     document = Path(args.file).read_text(encoding="utf-8") if args.command == "check" else None
-    async with (
-        Toolbox() as toolbox,
-        AsyncSqliteSaver.from_conn_string(config.checkpoint_db()) as saver,
-    ):
+    async with Toolbox() as toolbox, open_checkpointer(setup=True) as saver:
         graph = build_graph(model, toolbox, saver)
         case_id = getattr(args, "case_id", None) or uuid.uuid4().hex[:8]
         settings = {"configurable": {"thread_id": case_id}, "recursion_limit": 40}
@@ -63,6 +46,8 @@ async def run(args) -> None:
             print(f"\nA PERSON MUST DECIDE (case {case_id})")
             for f in case["findings"]:
                 print(f"  - {f['message']}")
+            for n in case["notes"]:
+                print(f"  earlier: {n['text']}")
             if case["refused"]:
                 print(f"  ! {case['refused']}")
             offline = " --offline" if args.offline else ""
@@ -75,6 +60,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="ledgercrew")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("seed", help="reset the company records to the sample data")
+    serve = commands.add_parser("serve", help="start the website")
+    serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--demo", action="store_true", help="sample data, no reviewer key")
     check = commands.add_parser("check", help="check one invoice (a text file)")
     check.add_argument("file")
     review = commands.add_parser("review", help="answer a case that waits for a person")
@@ -82,14 +71,27 @@ def main() -> None:
     review.add_argument("action", choices=["approve", "reject", "correct"])
     review.add_argument("--note", default="")
     review.add_argument("--po", help="the right PO number, with 'correct'")
-    for p in (check, review):
+    for p in (check, review, serve):
         p.add_argument("--offline", action="store_true", help="scripted model, no API key")
     args = parser.parse_args()
+    if getattr(args, "offline", False):
+        os.environ["MODEL"] = "scripted"
     if args.command == "seed":
         seed()
-        print(f"Sample records written to {config.database_url()}")
+        print("Sample records written")
+    elif args.command == "serve":
+        if args.demo:
+            os.environ["DEMO"] = "1"
+        if not config.scripted() and not os.getenv("GEMINI_API_KEY"):
+            raise SystemExit("Set GEMINI_API_KEY in .env, or add --offline.")
+        import uvicorn
+
+        uvicorn.run("ledgercrew.api:app", host=args.host, port=args.port)
     else:
-        asyncio.run(run(args))
+        try:
+            asyncio.run(run(args))
+        except MissingKey as error:
+            raise SystemExit(f"{error}. Add it to .env, or use --offline.") from None
 
 
 if __name__ == "__main__":

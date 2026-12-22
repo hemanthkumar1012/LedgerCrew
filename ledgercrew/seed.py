@@ -54,10 +54,14 @@ PAST_INVOICES = [
 def seed(url: str | None = None) -> None:
     engine = db.connect(url)
     db.metadata.drop_all(engine)
-    db.metadata.create_all(engine)
+    db.create_tables(engine)
+    fill(engine)
+    engine.dispose()
+
+
+def fill(engine) -> None:
     with engine.begin() as conn:
         conn.execute(db.vendors.insert(), VENDORS)
         conn.execute(db.purchase_orders.insert(), ORDERS)
         conn.execute(db.po_lines.insert(), LINES)
         conn.execute(db.invoices.insert(), PAST_INVOICES)
-    engine.dispose()

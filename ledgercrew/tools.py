@@ -9,12 +9,13 @@ from langchain_mcp_adapters.tools import load_mcp_tools
 
 from . import config
 
-SERVERS = ("procurement", "vendors", "ledger")
+SERVERS = ("procurement", "vendors", "ledger", "memory")
 
-# The only tools each agent can see. record_decision is not in any list.
+# The only tools each agent can see. The writing tools, record_decision and save_note, are in
+# no list.
 AGENT_TOOLS = {
-    "matcher": {"get_purchase_order", "find_orders_for_vendor"},
-    "risk": {"get_vendor", "search_vendors", "past_invoices"},
+    "matcher": {"get_purchase_order", "find_orders_for_vendor", "recall_notes"},
+    "risk": {"get_vendor", "search_vendors", "past_invoices", "recall_notes"},
 }
 
 

@@ -1,3 +1,5 @@
+import os
+
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
@@ -11,7 +13,10 @@ from ledgercrew.seed import BUYER, seed
 @pytest.fixture
 def records(tmp_path, monkeypatch):
     """A fresh set of company records for each test."""
-    url = f"sqlite:///{tmp_path}/company.db"
+    url = os.getenv("TEST_DATABASE_URL") or f"sqlite:///{tmp_path}/company.db"
+    monkeypatch.setenv("CHECKPOINT_DB", f"{tmp_path}/cases.db")
+    monkeypatch.setenv("MODEL", "scripted")
+    monkeypatch.delenv("REDIS_URL", raising=False)
     monkeypatch.setenv("DATABASE_URL", url)
     monkeypatch.setenv("AUTO_APPROVE_LIMIT", "100000")
     seed(url)

@@ -1,6 +1,6 @@
 [project]
 name = "ledgercrew"
-version = "0.1.0"
+version = "0.2.0"
 description = "Multi-agent invoice checking with LangGraph and MCP"
 requires-python = ">=3.11"
 dependencies = [
@@ -11,12 +11,20 @@ dependencies = [
     "langchain-mcp-adapters>=0.3.2,<0.4",
     "mcp>=1.30,<2",
     "langgraph-checkpoint-sqlite>=3.2,<4",
+    "langgraph-checkpoint-postgres>=3.3,<4",
+    "psycopg[binary]>=3.3",
+    "pgvector>=0.5,<0.6",
+    "celery[redis]>=5.7,<6",
+    "fastapi>=0.168",
+    "uvicorn>=0.58",
+    "python-multipart",
+    "pypdf>=7,<8",
     "sqlalchemy>=2,<3",
     "python-dotenv>=1",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=9", "pytest-asyncio>=1.5", "ruff"]
+dev = ["pytest>=9", "pytest-asyncio>=1.5", "ruff", "httpx", "reportlab"]
 
 [project.scripts]
 ledgercrew = "ledgercrew.cli:main"

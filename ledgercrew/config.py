@@ -10,6 +10,34 @@ def database_url() -> str:
     return os.getenv("DATABASE_URL", "sqlite:///data/company.db")
 
 
+def scripted() -> bool:
+    """Use the scripted stand-in instead of Gemini."""
+    return os.getenv("MODEL", "gemini") == "scripted"
+
+
+def demo() -> bool:
+    """Anyone may open the website and decide. Only for sample data."""
+    return os.getenv("DEMO") == "1"
+
+
+def reviewers() -> dict[str, str]:
+    """REVIEWERS=asha:key1,ravi:key2 -> {key: name}"""
+    pairs = (p.split(":", 1) for p in os.getenv("REVIEWERS", "").split(",") if ":" in p)
+    return {key.strip(): name.strip() for name, key in pairs if key.strip()}
+
+
+def redis_url() -> str | None:
+    return os.getenv("REDIS_URL") or None
+
+
+def lease_seconds() -> float:
+    return float(os.getenv("LEASE_SECONDS", "45"))
+
+
+def max_cases_per_hour() -> int:
+    return int(os.getenv("MAX_CASES_PER_HOUR", "60"))
+
+
 def checkpoint_db() -> str:
     path = os.getenv("CHECKPOINT_DB", "data/cases.db")
     Path(path).parent.mkdir(parents=True, exist_ok=True)

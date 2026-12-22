@@ -4,10 +4,11 @@
         |
       decide --> record            (nothing wrong)
         |
-      review (a person) --> record, or back to the matcher with a correction
+      review (a person) --> record --> remember, or back to the matcher with a correction
 """
 
 import operator
+from datetime import UTC, datetime
 from typing import Annotated, Literal, TypedDict
 
 from langchain_core.language_models import BaseChatModel
@@ -40,6 +41,7 @@ class Case(TypedDict, total=False):
     runs: dict  # agent name -> number of runs
     findings: list[dict]
     quantities: list[dict]
+    notes: list[dict]  # what people decided about this vendor before
     refused: str | None
     answer: dict | None
     outcome: dict | None
@@ -47,7 +49,8 @@ class Case(TypedDict, total=False):
 
 
 def step(who: str, text: str, **extra) -> list[dict]:
-    return [{"who": who, "text": text, **extra}]
+    now = datetime.now(UTC).isoformat(timespec="seconds")
+    return [{"who": who, "text": text, "at": now, **extra}]
 
 
 def allowed_steps(case: Case) -> list[str]:
@@ -172,7 +175,7 @@ def build_graph(model: BaseChatModel, toolbox: Toolbox, checkpointer):
                 found.append(checks.finding("unsure", f"Matcher is not sure: {match['reason']}"))
         if risk:
             found += [
-                checks.finding("concern", f"{c['what']} (evidence: {c['evidence']})")
+                checks.finding("concern", f"{c['what']}: “{c['evidence']}”", c["evidence"])
                 for c in risk["concerns"]
             ]
             if not risk["sure"]:
@@ -180,9 +183,19 @@ def build_graph(model: BaseChatModel, toolbox: Toolbox, checkpointer):
         # Both reports are needed for an automatic approval, whatever happened above.
         if not (invoice and match and risk) and not found:
             found.append(checks.finding("incomplete", "The checks are not complete"))
+        notes = []
+        if found and invoice and invoice["supplier_gstin"]:
+            try:
+                notes = (await toolbox.call(
+                    "recall_notes", vendor_gstin=invoice["supplier_gstin"],
+                    about=" ".join(f["message"] for f in found),
+                ))["notes"]
+            except Exception:
+                pass  # helpful for the person, but not needed to decide
         text = f"{len(found)} finding(s), a person must decide" if found else "all checks passed"
         return Command(goto="review" if found else "record", update={
-            "findings": found, "quantities": quantities, "answer": None, "refused": None,
+            "findings": found, "notes": notes, "quantities": quantities, "answer": None,
+            "refused": None,
             "steps": step("rules", text),
         })
 
@@ -195,9 +208,11 @@ def build_graph(model: BaseChatModel, toolbox: Toolbox, checkpointer):
             "invoice_number": invoice.get("invoice_number"),
             "total": rupees(to_paise(invoice["total"])) if invoice.get("total") else None,
             "findings": case["findings"],
+            "notes": case.get("notes", []),
             "refused": case.get("refused"),
         })
         action, note = answer.get("action"), answer.get("note", "")
+        who = answer.get("reviewer") or "person"
         if action == "correct" and invoice:
             fields = {k: v for k, v in answer.get("fields", {}).items() if k in CORRECTABLE}
             if fields:
@@ -206,21 +221,22 @@ def build_graph(model: BaseChatModel, toolbox: Toolbox, checkpointer):
                                    f"{fields['po_number']}. Match the lines to it.",
                     "match": None,
                     "runs": {**case["runs"], "matcher": 0},
-                    "steps": step("person", f"corrected {fields}. {note}"),
+                    "refused": None,
+                    "steps": step("person", f"{who}: the order is {fields['po_number']}. {note}"),
                 })
         can_save = all(invoice.get(f) for f in ("invoice_number", "invoice_date",
                                                 "supplier_gstin", "total"))
         if action == "reject" or (action == "approve" and can_save):
             return Command(goto="record", update={
-                "answer": {"action": action, "note": note},
-                "steps": step("person", f"{action}. {note}"),
+                "answer": {"action": action, "note": note, "reviewer": answer.get("reviewer", "")},
+                "steps": step("person", f"{who}: {action}. {note}"),
             })
         return Command(goto="review", update={
             "refused": "Answer with approve, reject or a corrected po_number. An invoice with "
                        "missing details cannot be approved.",
         })
 
-    async def record(case: Case) -> Command[Literal["review", "__end__"]]:
+    async def record(case: Case) -> Command[Literal["review", "remember", "__end__"]]:
         invoice, answer = case.get("invoice") or {}, case.get("answer")
         status = "rejected" if answer and answer["action"] == "reject" else "approved"
         result = await toolbox.call(
@@ -235,16 +251,32 @@ def build_graph(model: BaseChatModel, toolbox: Toolbox, checkpointer):
             po_number=(case.get("match") or {}).get("po_number"),
             quantities=case.get("quantities") or [],
             note=answer["note"] if answer else "",
+            reviewer=answer["reviewer"] if answer else "",
         )
         if not result["saved"]:
             return Command(goto="review", update={
                 "refused": result["reason"],
                 "steps": step("ledger", f"refused: {result['reason']}"),
             })
-        return Command(goto=END, update={
+        learn = answer and answer["note"].strip() and invoice.get("supplier_gstin")
+        return Command(goto="remember" if learn else END, update={
             "outcome": {"status": status, "decided_by": "person" if answer else "rules"},
             "steps": step("ledger", f"saved as {status}"),
         })
+
+    async def remember(case: Case) -> dict:
+        """Keep the person's reason, so agents and people can find it next time."""
+        problems = "; ".join(f["message"] for f in case["findings"])
+        try:
+            await toolbox.call(
+                "save_note", case_id=case["case_id"],
+                vendor_gstin=case["invoice"]["supplier_gstin"],
+                text=f"{case['outcome']['status'].capitalize()}. Problem: {problems}. "
+                     f"Reason given: {case['answer']['note']}",
+            )
+        except Exception as error:  # the decision is already saved
+            return {"steps": step("memory", f"note not saved ({type(error).__name__})")}
+        return {"steps": step("memory", "reason saved for next time")}
 
     graph = StateGraph(Case)
     graph.add_node("supervisor", supervisor)
@@ -254,6 +286,8 @@ def build_graph(model: BaseChatModel, toolbox: Toolbox, checkpointer):
     graph.add_node("decide", decide)
     graph.add_node("review", review)
     graph.add_node("record", record)
+    graph.add_node("remember", remember)
+    graph.add_edge("remember", END)
     graph.add_edge(START, "supervisor")
     for name in ("reader", "matcher", "risk"):
         graph.add_edge(name, "supervisor")

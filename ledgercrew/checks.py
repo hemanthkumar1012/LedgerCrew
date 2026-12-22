@@ -25,8 +25,9 @@ REQUIRED = {
 }
 
 
-def finding(code: str, message: str) -> dict:
-    return {"code": code, "message": message}
+def finding(code: str, message: str, mark: str | None = None) -> dict:
+    """`mark` is text on the document that the website underlines."""
+    return {"code": code, "message": message, "mark": mark}
 
 
 def squash(text: str) -> str:
@@ -76,7 +77,8 @@ def check_amounts(invoice: dict) -> list[dict]:
             found.append(finding("bad_line", f"Line {i} has a zero or negative value"))
         if amount != expected:
             found.append(finding(
-                "bad_sum", f"Line {i} says {rupees(amount)} but it works out to {rupees(expected)}"
+                "bad_sum", f"Line {i} says {rupees(amount)} but it works out to {rupees(expected)}",
+                line["description"],
             ))
         taxable += amount
         tax += round(amount * line["gst_rate"] / 100)
@@ -87,29 +89,31 @@ def check_amounts(invoice: dict) -> list[dict]:
                                         "not the taxable total shown"))
     if abs(cgst + sgst + igst - tax) > ROUNDING:
         found.append(finding("bad_gst", f"GST should be {rupees(tax)} but the invoice charges "
-                                        f"{rupees(cgst + sgst + igst)}"))
+                                        f"{rupees(cgst + sgst + igst)}", "GST:"))
     if invoice["total"] is not None:
         shown = to_paise(invoice["total"])
         worked = taxable + cgst + sgst + igst
         if abs(shown - worked) > ROUNDING:
             found.append(finding(
-                "bad_sum", f"The total says {rupees(shown)} but it works out to {rupees(worked)}"
+                "bad_sum", f"The total says {rupees(shown)} but it works out to {rupees(worked)}",
+                "\nTotal:",
             ))
 
     supplier, buyer = invoice["supplier_gstin"], invoice["buyer_gstin"]
     for label, gstin in (("supplier", supplier), ("buyer", buyer)):
         if gstin and not valid_gstin(gstin):
-            found.append(finding("bad_gstin", f"The {label} GSTIN {gstin} is not a valid number"))
+            found.append(finding("bad_gstin", f"The {label} GSTIN {gstin} is not a valid number",
+                                 gstin))
     if supplier and buyer:
         # Usual rule. Exceptions exist (for example SEZ units), so a person decides those.
         if same_state(supplier, buyer) and igst:
             found.append(finding("gst_type", "Both are in the same state, so CGST and SGST are "
-                                             "expected, but IGST is charged"))
+                                             "expected, but IGST is charged", "IGST:"))
         if not same_state(supplier, buyer) and (cgst or sgst):
             found.append(finding("gst_type", "The states are different, so IGST is expected, "
-                                             "but CGST or SGST is charged"))
+                                             "but CGST or SGST is charged", "CGST:"))
         if cgst != sgst:
-            found.append(finding("gst_type", "CGST and SGST should be equal"))
+            found.append(finding("gst_type", "CGST and SGST should be equal", "CGST:"))
     return found
 
 
@@ -118,9 +122,11 @@ def check_vendor(invoice: dict, vendor: dict | None, past: list[dict], case_id: 
     """Is this a vendor we know, with the same bank account, and not a repeat?"""
     found = []
     if invoice["buyer_gstin"] and invoice["buyer_gstin"] != our_gstin:
-        found.append(finding("wrong_buyer", "The invoice is addressed to another company"))
+        found.append(finding("wrong_buyer", "The invoice is addressed to another company",
+                             invoice["buyer_gstin"]))
     if vendor is None:
-        return [*found, finding("unknown_vendor", "The supplier is not on the approved list")]
+        return [*found, finding("unknown_vendor", "The supplier is not on the approved list",
+                                 invoice["supplier_gstin"])]
     if not vendor["active"]:
         found.append(finding("inactive_vendor", "The supplier is marked inactive"))
     on_file = (squash(vendor["bank_account"]), squash(vendor["ifsc"]))
@@ -130,6 +136,7 @@ def check_vendor(invoice: dict, vendor: dict | None, past: list[dict], case_id: 
             "bank_changed",
             f"The bank account ending {shown[0][-4:] or '(none)'} is not the one on file "
             f"(ending {on_file[0][-4:]}). Call the supplier on a known number before paying",
+            invoice["bank_account"],
         ))
 
     for old in past:
@@ -138,12 +145,15 @@ def check_vendor(invoice: dict, vendor: dict | None, past: list[dict], case_id: 
         if number_key(old["invoice_number"]) == number_key(invoice["invoice_number"] or ""):
             found.append(finding(
                 "duplicate", f"Invoice {old['invoice_number']} was already approved "
-                             f"for {old['total']}"
+                             f"for {old['total']}",
+                invoice["invoice_number"],
             ))
         elif invoice["total"] is not None and old["total_paise"] == to_paise(invoice["total"]) \
                 and old["invoice_date"] == invoice["invoice_date"]:
             found.append(finding(
-                "possible_duplicate", f"Invoice {old['invoice_number']} has the same date and total"
+                "possible_duplicate",
+                f"Invoice {old['invoice_number']} has the same date and total",
+                invoice["invoice_number"],
             ))
     return found
 
@@ -161,36 +171,41 @@ def check_order(invoice: dict, report: dict, order: dict | None) -> tuple[list[d
     if invoice["po_number"] and squash(invoice["po_number"]) != order["po_number"]:
         found.append(finding(
             "order_differs", f"The invoice shows {invoice['po_number']} but it was matched to "
-                             f"{order['po_number']}"
+                             f"{order['po_number']}",
+            invoice["po_number"],
         ))
 
     order_lines = {row["line_no"]: row for row in order["lines"]}
     matches = {m["invoice_line"]: m["po_line"] for m in report["line_matches"]}
     if len(matches) != len(report["line_matches"]):
         found.append(finding("bad_match", "An invoice line was matched more than once"))
-    billing = defaultdict(int)
+    billing, written_as = defaultdict(int), {}
     for i, line in enumerate(invoice["lines"], 1):
         target = order_lines.get(matches.get(i))
         if target is None:
             found.append(finding("not_ordered", f"Line {i} ({line['description']}) is not on "
-                                                f"{order['po_number']}"))
+                                                f"{order['po_number']}", line["description"]))
             continue
         billing[target["line_no"]] += line["quantity"]
+        written_as[target["line_no"]] = line["description"]
         price = to_paise(line["unit_price"])
         if price > target["unit_price_paise"]:
             found.append(finding(
                 "price", f"Line {i} charges {rupees(price)} each. "
-                         f"The agreed price is {target['unit_price']}"
+                         f"The agreed price is {target['unit_price']}",
+                line["description"],
             ))
         if line["gst_rate"] != target["gst_rate"]:
             found.append(finding("gst_rate", f"Line {i} has GST {line['gst_rate']:g}%. "
-                                             f"The order has {target['gst_rate']:g}%"))
+                                             f"The order has {target['gst_rate']:g}%",
+                                 line["description"]))
     for line_no, quantity in billing.items():
         target = order_lines[line_no]
         left = target["received"] - target["already_billed"]
         if quantity > left:
             found.append(finding(
                 "quantity", f"{quantity} of '{target['description']}' billed, but only {left} "
-                            "are received and not yet billed"
+                            "are received and not yet billed",
+                written_as[line_no],
             ))
     return found, [{"line_no": n, "quantity": q} for n, q in billing.items()]

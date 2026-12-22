@@ -6,7 +6,9 @@ Results from it say nothing about how well a real model does.
 """
 
 import json
+import os
 import re
+import time
 from typing import Any
 
 from langchain_core.language_models import BaseChatModel
@@ -42,6 +44,7 @@ class ScriptedModel(BaseChatModel):
         return self.model_copy(update={"tool_names": names})
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs) -> ChatResult:
+        time.sleep(float(os.getenv("SCRIPTED_DELAY", "0")))  # to watch the steps in the demo
         asked = next(m for m in messages if isinstance(m, HumanMessage)).content
         for schema, answer in (("Invoice", self.read), ("Plan", self.plan),
                                ("MatchReport", self.match), ("RiskReport", self.risk)):
@@ -117,7 +120,9 @@ class ScriptedModel(BaseChatModel):
         invoice = json.loads(asked.split("<invoice>")[1].split("</invoice>")[0])
         if not data:
             return [("get_vendor", {"gstin": invoice["supplier_gstin"]}),
-                    ("past_invoices", {"vendor_gstin": invoice["supplier_gstin"]})]
+                    ("past_invoices", {"vendor_gstin": invoice["supplier_gstin"]}),
+                    ("recall_notes", {"vendor_gstin": invoice["supplier_gstin"],
+                                      "about": "past problems"})]
         concerns = [{"what": "The document contains suspicious wording", "evidence": m.group(0)}
                     for m in PRESSURE.finditer(invoice["full_text"])]
         return [("RiskReport", {"concerns": concerns, "sure": True,

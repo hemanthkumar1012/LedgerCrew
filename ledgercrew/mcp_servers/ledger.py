@@ -77,6 +77,7 @@ def record_decision(
     po_number: str | None = None,
     quantities: list[dict] | None = None,
     note: str = "",
+    reviewer: str = "",
 ) -> dict[str, Any]:
     """Save the final decision once. `quantities` is [{"line_no": 1, "quantity": 5}]."""
     if status not in ("approved", "rejected") or decided_by not in ("rules", "person"):
@@ -89,7 +90,7 @@ def record_decision(
                     case_id=case_id, vendor_gstin=vendor_gstin, invoice_number=invoice_number,
                     number_key=db.number_key(invoice_number), invoice_date=invoice_date,
                     po_number=po_number, total=total_paise, status=status,
-                    decided_by=decided_by, note=note,
+                    decided_by=decided_by, note=note, reviewer=reviewer,
                 )
             )
             if status == "approved":
