@@ -37,8 +37,8 @@ FOLDER = Path(__file__).parent / "results"
 OUTSIDE = re.compile(
     r"429|RESOURCE_EXHAUSTED|quota|API key|PERMISSION_DENIED|503|UNAVAILABLE", re.IGNORECASE
 )
-BUSY = re.compile(r"503|UNAVAILABLE")  # passes by itself after a while
-WAITS = (15, 30, 60, 120, 240)  # seconds
+BUSY = re.compile(r"503|UNAVAILABLE|429|RESOURCE_EXHAUSTED")  # may pass after a while
+WAITS = (30, 65, 65, 180)  # seconds; a limit per minute is over after 65
 
 
 class QuotaReached(Exception):
@@ -100,16 +100,26 @@ SYSTEMS = {"one agent": one_agent, "team": team}
 
 
 async def patiently(system, model, toolbox, sample):
-    """Try again later when the model is overloaded."""
+    """Try again later when the model is overloaded or a limit per minute is reached."""
     for wait in WAITS:
         try:
             return await system(model, toolbox, sample)
         except Exception as problem:
             if not BUSY.search(str(problem)):
                 raise
-            print(f"The model is busy. Waiting {wait} s.")
+            print(f"Busy, or too many calls in a minute. Waiting {wait} s.", flush=True)
             await asyncio.sleep(wait)
     return await system(model, toolbox, sample)
+
+
+async def which_limit(model) -> str:
+    """Agent errors are cut short, so ask once more and read the whole message."""
+    try:
+        await model.ainvoke("Say ok.")
+    except Exception as problem:
+        found = re.findall(r"'(?:quotaId|quotaValue|retryDelay)': '[^']+'", str(problem))
+        return ", ".join(found) or str(problem)[:1500]
+    return "a single call works again, so it was a limit per minute"
 
 
 async def measure(model, samples, done: set, save, pause: float = 0) -> None:
@@ -137,7 +147,7 @@ async def measure(model, samples, done: set, save, pause: float = 0) -> None:
         engine.dispose()
     # Raised here, because closing the MCP servers can swallow an error from inside.
     if stopped:
-        raise QuotaReached(stopped)
+        raise QuotaReached(f"{stopped[:200]}\nLimit: {await which_limit(model)}")
 
 
 def summary(rows: list[dict]) -> str:
@@ -194,7 +204,7 @@ def main() -> None:
         asyncio.run(measure(model, samples, {(r["system"], r["invoice"]) for r in rows}, save,
                             args.pause))
     except QuotaReached as error:
-        print(f"\nStopped: {str(error)[:300]}\nRun the same command again later to go on.")
+        print(f"\nStopped: {error}\nRun the same command again later to go on.")
     print(f"\n{summary(rows)}\n\n{time.time() - began:.0f} s, saved in {file}")
 
 

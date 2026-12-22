@@ -52,6 +52,7 @@ class Answers(FaultyModel):
 
 
 async def test_comparison_counts_and_continues(monkeypatch):
+    monkeypatch.setattr(compare, "WAITS", ())
     monkeypatch.setenv("DATABASE_URL", "")
     monkeypatch.setenv("MODEL", "scripted")
     rng = random.Random(5)
