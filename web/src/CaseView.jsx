@@ -1,6 +1,10 @@
-import { useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import { post, usePolling } from "./api.js";
 import { money, statusOf } from "./App.jsx";
+import History from "./History.jsx";
+import { marksOf, workingNow } from "./progress.js";
+
+const DeskView = lazy(() => import("./DeskView.jsx"));
 
 const AGENTS = {
   supervisor: "Supervisor",
@@ -21,14 +25,33 @@ const TOOLS = {
   past_invoices: "read earlier invoices",
   recall_notes: "read earlier decisions",
 };
+
+// The choice stays while the page is open.
+let chosen = null;
+let broken = false;
+
+/** The desk shows work in progress. To decide, and on a small screen, the text is easier to read. */
+function firstView(status) {
+  if (broken || matchMedia("(prefers-reduced-motion: reduce)").matches) return "text";
+  if (chosen) return chosen;
+  if (active(status)) return "desk";
+  return status === "waiting" || matchMedia("(max-width: 760px)").matches ? "text" : "desk";
+}
+
 const active = (status) => status === "queued" || status === "running";
 
 export default function CaseView({ id, onChange }) {
   const { data, error, reload } = usePolling(`/cases/${id}`, (c) =>
     active(c.status) ? 700 : 5000,
   );
+  const [look, setLook] = useState(null);
+  const [story, setStory] = useState(false);
+  const first = useRef(null);
   if (!data) return error ? <p className="error">{error.message}</p> : null;
   const { view, status } = data;
+  first.current ??= { look: firstView(status), outcome: !!view.outcome };
+  const shown = broken ? "text" : (look ?? first.current.look);
+  const choose = (name) => setLook((chosen = name));
   const findings = view.findings ?? [];
   const refresh = () => {
     reload();
@@ -47,7 +70,25 @@ export default function CaseView({ id, onChange }) {
           </span>
         </p>
       </div>
-      <Paper text={data.document} findings={findings} outcome={view.outcome} />
+      <div className="document">
+        {!broken && (
+          <div className="views" role="group" aria-label="Show the invoice as">
+            <button aria-pressed={shown === "desk"} onClick={() => choose("desk")}>Desk</button>
+            <button aria-pressed={shown === "text"} onClick={() => choose("text")}>Text</button>
+          </div>
+        )}
+        {shown === "desk" ? (
+          <Suspense fallback={<div className="stage" />}>
+            <DeskView item={data} onBroken={() => {
+              broken = true;
+              setLook("text");
+            }} />
+          </Suspense>
+        ) : (
+          <Paper text={data.document} findings={findings} outcome={view.outcome}
+            fresh={!first.current.outcome} />
+        )}
+      </div>
       <div className="side">
         {status === "failed" && <Failed id={id} error={data.error} onDone={refresh} />}
         {findings.length > 0 && (
@@ -68,27 +109,22 @@ export default function CaseView({ id, onChange }) {
           <Decide key={view.question} id={id} view={view} onDone={refresh} />
         )}
         <Team steps={view.steps ?? []} status={status} />
+        <details className="story" onToggle={(e) => setStory(e.currentTarget.open)}>
+          <summary>History of this invoice</summary>
+          {story && <History id={id} />}
+        </details>
       </div>
     </article>
   );
 }
 
 /** The invoice as written, with a red line under everything that has a problem. */
-function Paper({ text, findings, outcome }) {
+function Paper({ text, findings, outcome, fresh }) {
   const lines = text.split("\n");
-  const marks = {};
-  findings.forEach((finding, i) => {
-    if (!finding.mark) return;
-    const wanted = finding.mark.trim();
-    // A mark that starts with a new line must be at the start of a line.
-    const at = lines.findIndex((l) =>
-      finding.mark.startsWith("\n") ? l.trimStart().startsWith(wanted) : l.includes(wanted),
-    );
-    if (at >= 0) (marks[at] ??= []).push(i + 1);
-  });
+  const marks = marksOf(lines, findings);
   return (
     <div className="paper" tabIndex={0} role="region" aria-label="Invoice">
-      {outcome && <p className={`stamp ${outcome.status}`}>{outcome.status}</p>}
+      {outcome && <p className={`stamp ${outcome.status} ${fresh ? "fresh" : ""}`}>{outcome.status}</p>}
       {lines.map((line, i) => (
         <div key={i} className={marks[i] ? "line marked" : "line"}>
           <span>{line || " "}</span>
@@ -110,13 +146,7 @@ function cost(step) {
 }
 
 function Team({ steps, status }) {
-  // The supervisor's last "next: matcher, risk" tells who is working now.
-  const at = steps.findLastIndex((s) => s.who === "supervisor");
-  const next = steps[at]?.text.replace("next: ", "").split(", ") ?? [];
-  const finished = steps.slice(at + 1).map((s) => s.who);
-  const working = next
-    .map((name) => (name === "decide" ? "rules" : name))
-    .filter((name) => !finished.includes(name));
+  const working = workingNow(steps);
   const shown = steps.filter((s) => s.who !== "supervisor");
   return (
     <section aria-live="polite">

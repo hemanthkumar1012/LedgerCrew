@@ -1,0 +1,134 @@
+{
+ "item": {
+  "name": "05_price_raised.txt",
+  "document": "SAMPLE DOCUMENT - NOT A REAL INVOICE\nTAX INVOICE\nSupplier: Sample Seshachalam Stationery\nSupplier GSTIN: 37AABCS1111B1Z6\nBuyer: Sample Buyer Private Limited\nBuyer GSTIN: 37AAACL0001A1ZL\nInvoice Number: SS/26/213\nInvoice Date: 2026-12-05\nPO Number: PO-1001\n\nNo | Description | Qty | Unit price | Amount | GST\n1 | A4 copier paper 75 GSM (ream) | 20 | 265.00 | 5,300.00 | 18%\n\nTaxable total: 5,300.00\nCGST: 477.00\nSGST: 477.00\nTotal: 6,254.00\n\nBank account: 000011112222\nIFSC: TEST0000001\n",
+  "status": "waiting",
+  "view": {
+   "invoice": {
+    "invoice_number": "SS/26/213",
+    "invoice_date": "2026-12-05",
+    "supplier_name": "Sample Seshachalam Stationery",
+    "supplier_gstin": "37AABCS1111B1Z6",
+    "buyer_gstin": "37AAACL0001A1ZL",
+    "po_number": "PO-1001",
+    "bank_account": "000011112222",
+    "ifsc": "TEST0000001",
+    "lines": [
+     {
+      "description": "A4 copier paper 75 GSM (ream)",
+      "quantity": 20,
+      "unit_price": 265.0,
+      "amount": 5300.0,
+      "gst_rate": 18.0
+     }
+    ],
+    "taxable_total": 5300.0,
+    "cgst": 477.0,
+    "sgst": 477.0,
+    "igst": 0.0,
+    "total": 6254.0
+   },
+   "match": {
+    "po_number": "PO-1001",
+    "line_matches": [
+     {
+      "invoice_line": 1,
+      "po_line": 1
+     }
+    ],
+    "sure": true,
+    "reason": "lines fit PO-1001"
+   },
+   "findings": [
+    {
+     "code": "price",
+     "message": "Line 1 charges ₹265.00 each. The agreed price is ₹250.00",
+     "mark": "A4 copier paper 75 GSM (ream)"
+    }
+   ],
+   "notes": [],
+   "refused": null,
+   "outcome": null,
+   "steps": [
+    {
+     "who": "supervisor",
+     "text": "next: reader",
+     "at": "2026-12-22T21:13:24.522+00:00"
+    },
+    {
+     "who": "reader",
+     "text": "read invoice SS/26/213",
+     "at": "2026-12-22T21:13:25.131+00:00",
+     "ms": 606,
+     "calls": 1,
+     "tokens_in": 0,
+     "tokens_out": 0
+    },
+    {
+     "who": "supervisor",
+     "text": "next: matcher, risk",
+     "at": "2026-12-22T21:13:25.136+00:00"
+    },
+    {
+     "who": "matcher",
+     "text": "lines fit PO-1001",
+     "at": "2026-12-22T21:13:26.425+00:00",
+     "ms": 1284,
+     "calls": 2,
+     "tokens_in": 0,
+     "tokens_out": 0,
+     "tools": [
+      "get_purchase_order"
+     ]
+    },
+    {
+     "who": "risk",
+     "text": "nothing suspicious",
+     "at": "2026-12-22T21:13:26.427+00:00",
+     "ms": 1281,
+     "calls": 2,
+     "tokens_in": 0,
+     "tokens_out": 0,
+     "tools": [
+      "get_vendor",
+      "past_invoices",
+      "recall_notes"
+     ]
+    },
+    {
+     "who": "supervisor",
+     "text": "next: decide",
+     "at": "2026-12-22T21:13:26.431+00:00"
+    },
+    {
+     "who": "rules",
+     "text": "found 1 problem, a person must decide",
+     "at": "2026-12-22T21:13:26.456+00:00"
+    }
+   ]
+  }
+ },
+ "orders": [
+  {
+   "po_number": "PO-1001",
+   "order_date": "2026-11-02",
+   "vendor": "Sample Seshachalam Stationery",
+   "lines": [
+    {
+     "description": "A4 copier paper, 75 GSM, ream",
+     "ordered": 100,
+     "received": 100,
+     "billed": 40,
+     "price": "₹250.00"
+    },
+    {
+     "description": "Blue ball pen, box of 20",
+     "ordered": 30,
+     "received": 30,
+     "billed": 10,
+     "price": "₹160.00"
+    }
+   ]
+  }
+ ]
+}

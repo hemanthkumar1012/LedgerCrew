@@ -6,7 +6,9 @@ A team of AI agents that checks supplier invoices before they are paid. It appro
 
 **[Live demo](https://ledgercrew.vercel.app)** (sample invoices and a scripted model, not an AI; the free server may need a minute to wake up)
 
-![An invoice with a changed bank account, marked in red](docs/review.png)
+![A 3D desk: a magnifier reads the invoice, the purchase order slides in and is tied to its line, a red pencil marks the raised price, and the invoice is lifted up for a person to decide](docs/desk.gif)
+
+The desk on the website shows the real steps of an invoice. The magnifier is the reader, the order sheet the matcher, the folder the risk agent, the red pencil the rules, and the stamp the final decision. The same invoice is always one click away as plain text.
 
 **Status:** the agents, vendor memory, queue and website work. The automatic tests and the live demo use a scripted stand-in for the model. A first comparison with real Gemini covers 37 of 60 invoices, see [below](#one-agent-a-team-or-only-rules). Progress is in [docs/upgrade-progress.md](docs/upgrade-progress.md).
 
@@ -95,6 +97,10 @@ python -m evals.compare --max-calls 600               # everything
 - **Money is whole paise**, never a float, when it is added or compared.
 - **Memory holds people's reasons, not invoice text.** When a reviewer decides, the reason is saved with a vector (pgvector). Agents and reviewers see it on the next invoice from that supplier. It is background only: the same problem still needs a person.
 - **A killed worker loses nothing.** Each step is saved before the next one starts. A worker holds a case with a lease that it keeps renewing; when it dies, another one continues from the last step. A test kills a real Celery worker to check this.
+- **An invoice and its queue message are saved together.** The message goes into an outbox table in the same transaction and is sent to Redis afterwards. If Redis is down, the invoice waits and is sent when Redis is back; nobody has to restart anything. A message may be sent twice, which is harmless, because only one worker can take a case.
+- **An invoice that keeps crashing its workers is stopped.** The tries are counted in the database, where a crash cannot reset them. After 4 it is shown as stopped, and a person can start it again.
+- **The history cannot be changed quietly.** Each entry is sealed (HMAC-SHA256) together with the one before it, in the same transaction as the change itself. The website says which entry no longer fits. Set `HISTORY_KEY`, or someone who can write to the database could compute new seals.
+- **Open cases survive a new workflow.** Each case knows its workflow version. After an incompatible change the check starts again, and an old answer does not count for it.
 - **An answer belongs to one question.** If two people click at once, the first counts. If a job runs again after a crash, an old answer is not used for a new question.
 
 ## Run it
@@ -149,7 +155,7 @@ pip install -e ".[dev]"
 pytest
 ```
 
-The workflow tests use the real graph and real MCP servers; only the model is scripted. GitHub runs them on SQLite and on PostgreSQL, with a real Redis and Celery worker, and also starts the Docker setup and sends an invoice through it. To run the PostgreSQL and queue tests yourself, set `TEST_DATABASE_URL` (its tables are deleted) and `TEST_REDIS_URL` (it is emptied).
+The workflow tests use the real graph and real MCP servers; only the model is scripted. `cd web && npm test` checks the logic behind the 3D desk. GitHub runs them on SQLite and on PostgreSQL, with a real Redis and Celery worker, and also starts the Docker setup and sends an invoice through it. To run the PostgreSQL and queue tests yourself, set `TEST_DATABASE_URL` (its tables are deleted) and `TEST_REDIS_URL` (it is emptied).
 
 ## Hosting
 
@@ -160,6 +166,8 @@ This small version has no Redis and no PostgreSQL. The backend checks one invoic
 ## Known limits
 
 - Reads text files and PDFs that contain text. Scans and photos are refused.
+- The website has a clear picture of queue, times and errors (System page), but nothing sends an alert.
+- Seals show that a history was changed, not what it said before. Keep database backups.
 - The website asks the server for news every second instead of keeping a connection open.
 - Reviewer keys are simple shared secrets, not accounts.
 - The GST check uses the first two digits of the GSTINs. Special cases such as SEZ units go to a person.

@@ -36,8 +36,8 @@ From the results so far, both systems together need about 8 model calls for one 
 
 ```bash
 python -m evals.compare --dry-run --limit 6
-python -m evals.compare --run phase1 --limit 6 --max-calls 80 --pause 10
-python -m evals.compare --run phase1 --max-calls 600 --pause 10
+python -m evals.compare --run phase1-b --limit 6 --max-calls 80 --pause 10
+python -m evals.compare --run phase1-b --max-calls 600 --pause 10
 ```
 
 Or use **Actions > compare with Gemini**. Prefer a fixed run name and finish it before changing code or prompts. GitHub installs the newest allowed packages, so a new release in between can also make a run refuse to go on.
@@ -55,12 +55,53 @@ Only evaluation code, tests, docs and the manual workflow changed. Rollback is r
 - Tokens of tries that ended in a provider error are not counted.
 - Two processes must not write to the same run at the same time.
 
+## Phase 2: durable execution and review
+
+**Code: done and tested.** It was started before the real-model run of Phase 1 was finished, on the owner's request.
+
+### What was there, and what changed
+
+| Wanted | Before | Now |
+|---|---|---|
+| A change and its message together | wrong: saved first, then sent; a message lost in between waited for a worker restart | `ledgercrew/outbox.py`, written in the same transaction, sent afterwards, sent again when lost |
+| Jobs that kill their worker | wrong: started again for ever | counted in the database, stopped after `MAX_ATTEMPTS`, started again by a person |
+| Who did what, and when | only the last reviewer was stored | `ledgercrew/history.py`, sealed entries in the transaction of the change |
+| New versions of the workflow | missing | `WORKFLOW` in `graph.py`; an open case of another version starts again on its own thread |
+| Older databases | new tables only | new columns are added at the start; older code can still read and write |
+| Numbers for operation | missing | `/api/system` and the System page |
+
+Stable operation IDs, leases, one decision per case and answers tied to one question existed already and were kept.
+
+### Where a crash can happen
+
+| Crash | What happens next |
+|---|---|
+| before the case is saved | nothing was saved, the visitor sees an error |
+| after saving, before sending | the outbox sends it |
+| after sending, before it is marked as sent | it is sent twice, one worker takes it |
+| while a worker checks | the lease ends, another worker goes on from the last saved step |
+| after the decision is saved in the ledger, before the case is finished | the step runs again and finds the same decision |
+
+### Failures shown before the change
+
+On commit 9da58b8, a case that killed its worker was taken 50 times out of 50, and an invoice added while the queue was down was never sent when it came back. Both are now tests in `tests/test_durability.py`, one with a Redis that really starts late.
+
+### Rollout and rollback
+
+Existing routes, answers and commands are unchanged. New: `GET /api/cases/{id}/history`, `GET /api/system`, `MAX_ATTEMPTS`, `HISTORY_KEY`. The first start adds two tables and three columns and deletes nothing. Rollback is reverting the commit; the new columns have defaults, so the old code runs with them. Changes made by the old code are missing in the history.
+
+### Limits
+
+- The outbox is sent by the website process. While that is down, nothing new is sent; the messages stay saved.
+- The attempt limit is tested by letting leases run out, and a killed worker by killing a real one. A model run that crashes the process itself was not produced.
+- Without `HISTORY_KEY` the seals catch mistakes, not an attacker. Changing the key makes older histories look changed.
+- Existing cases have no history from before the update.
+
 ## Later phases
 
 Not started. What exists already, for planning:
 
 | Phase | Existing | Missing |
 |---|---|---|
-| 2. Durable execution and review | leases and retries (`ledgercrew/cases.py`, `work.py`, `worker.py`), one saved decision per case and one approval per invoice number (`mcp_servers/ledger.py`), answers tied to one question (`api.py`), worker kill test (`tests/test_queue.py`) | outbox, dead-letter queue, workflow versions, full audit log |
 | 3. Document intelligence | text and text PDFs (`documents.py`), marks beside the source text (`web/src/CaseView.jsx`), partial deliveries through received and billed quantities (`checks.py`) | OCR, page and box positions, confidence, separate corrections, more layouts |
 | 4. Anomaly detection and operations | time, calls and tokens for each agent (`agents.py`) | history features, Isolation Forest, batch processing, replay |

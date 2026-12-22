@@ -1,9 +1,13 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { api, post, setKey, usePolling } from "./api.js";
 import AddInvoice from "./AddInvoice.jsx";
 import CaseView from "./CaseView.jsx";
 import Orders from "./Orders.jsx";
 import Results from "./Results.jsx";
+import System from "./System.jsx";
+
+const Replay = lazy(() => import("./Replay.jsx"));
+const PAGES = ["orders", "tests", "system"];
 
 const STATUS = {
   queued: "In the queue",
@@ -113,7 +117,7 @@ function Desk({ info }) {
   const waiting = list?.filter((c) => c.status === "waiting").length;
 
   return (
-    <div className={`desk ${caseId || page === "orders" || page === "tests" ? "open" : ""}`}>
+    <div className={`desk ${caseId || PAGES.includes(page) ? "open" : ""}`}>
       <header>
         <a className="name" href="#/">LedgerCrew</a>
         <nav>
@@ -122,6 +126,7 @@ function Desk({ info }) {
             Purchase orders
           </a>
           <a href="#/tests" aria-current={page === "tests" ? "page" : undefined}>Test results</a>
+          <a href="#/system" aria-current={page === "system" ? "page" : undefined}>System</a>
         </nav>
         <button className="main" onClick={() => setAdding(true)}>Add an invoice</button>
       </header>
@@ -161,6 +166,8 @@ function Desk({ info }) {
           <Orders />
         ) : page === "tests" ? (
           <Results />
+        ) : page === "system" ? (
+          <System />
         ) : caseId ? (
           <CaseView key={caseId} id={caseId} onChange={reload} />
         ) : (
@@ -182,16 +189,23 @@ function Desk({ info }) {
 function Welcome({ empty, onAdd }) {
   return (
     <section className="welcome">
-      <h1>Every invoice is checked before it is paid.</h1>
-      <p>
-        One agent reads it, one finds the purchase order, one looks for fraud. Fixed rules check the
-        money. If anything is wrong, the decision is yours.
-      </p>
-      {empty ? (
-        <button className="main" onClick={onAdd}>Add an invoice</button>
-      ) : (
-        <p className="quiet">Open an invoice from the list to see what was found.</p>
-      )}
+      <div>
+        <h1>Every invoice is checked before it is paid.</h1>
+        <div>
+          <p>
+            One agent reads it, one finds the purchase order, one looks for fraud. Fixed rules check
+            the money. If anything is wrong, the decision is yours.
+          </p>
+          {empty ? (
+            <button className="main" onClick={onAdd}>Add an invoice</button>
+          ) : (
+            <p className="quiet">Open an invoice from the list to see what was found.</p>
+          )}
+        </div>
+      </div>
+      <Suspense fallback={<div className="stage" />}>
+        <Replay />
+      </Suspense>
     </section>
   );
 }
