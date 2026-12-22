@@ -8,7 +8,7 @@ A team of AI agents that checks supplier invoices before they are paid. It appro
 
 ![An invoice with a changed bank account, marked in red](docs/review.png)
 
-**Status: parts 1 to 4 of 5.** The agents, vendor memory, queue and website work. Everything was tested with a scripted stand-in for the model. **It has not been run with a real Gemini key yet**, so there are no accuracy numbers here.
+**Status:** the agents, vendor memory, queue and website work. The automatic tests and the live demo use a scripted stand-in for the model. A first comparison with real Gemini covers 37 of 60 invoices, see [below](#one-agent-a-team-or-only-rules). Progress is in [docs/upgrade-progress.md](docs/upgrade-progress.md).
 
 ![The supervisor calls the reader first, then the matcher and risk agents at the same time. Plain-code rules then save clean invoices and send any problem to a person](docs/how-it-works.png)
 
@@ -50,14 +50,39 @@ The last column repeats the test without comparing the reader's values with the 
 python -m evals.stress --runs 5000 --seed 100000    # about 20 minutes, no key needed
 ```
 
-## One agent or a team?
+## One agent, a team, or only rules?
 
-`evals/compare.py` runs 60 invoices (24 clean, 36 with 12 kinds of problems, two layouts) through a single agent with the same model and tools, and through LedgerCrew. It counts wrong approvals, model calls, tokens and seconds. It needs a Gemini key and **has not been run yet**, so there is no result here.
+`evals/compare.py` sends the same 60 generated invoices (24 clean, 36 with 12 kinds of problems, two layouts) through different systems.
+
+**With a real model** (`gemini-3.5-flash-lite`, 22 Dec 2026). The free quota ended after 37 invoices, so this is a first look and not a proof:
+
+| | Bad invoices approved | Clean invoices approved | Model calls | Tokens | Seconds |
+|---|---|---|---|---|---|
+| One agent with the same tools | 2 of 13 | 23 of 24 | 2.5 | 3,523 | 6.7 |
+| LedgerCrew | 0 of 13 | 24 of 24 | 5.3 | 5,863 | 12.7 |
+
+The single agent approved two invoices that were already paid once. The team costs about 1.7 times the tokens and takes twice as long. The 95% intervals for bad approvals still overlap (4% to 42%, and 0% to 23%). [Details and limits](evals/baselines/2026-12-22-gemini-3.5-flash-lite.md).
+
+**Without any AI**, on all 60 invoices:
+
+| | Bad invoices approved | Clean invoices approved |
+|---|---|---|
+| Rules, with a fixed parser for one layout | 3 of 36 | 7 of 24 |
+| Rules, given the true fields | 3 of 36 | 24 of 24 |
+
+The second row does not read documents. It shows the most the rules can do, and is not a rival to the systems above. Together they show what the model is for: reading layouts that nobody wrote a parser for, and noticing suspicious wording (the 3 bad invoices that rules approve). Everything else on this dataset is caught by plain code. [Details](evals/baselines/2026-12-23-rules.md).
 
 ```bash
-python -m evals.compare --limit 6    # a small try
-python -m evals.compare              # everything; run it again if a free quota stops it
+python -m evals.compare --systems rules,rules-upper   # no key, about 15 seconds
+python -m evals.compare --dry-run                     # shows the plan, calls nothing
+python -m evals.compare --limit 6 --max-calls 80      # a small try with Gemini
+python -m evals.compare --max-calls 600               # everything
 ```
+
+- Run the same command again to go on after a quota. A run only goes on with the same dataset, prompts, code, model, packages and settings; after a change, give it a new `--run` name.
+- A check that crashes or takes too long is listed on its own. It is never counted as a caught problem.
+- Give `--price-in` and `--price-out` (dollars for a million tokens) to see the cost. Without them it says "unknown".
+- Every check starts with clean records in its own temporary database. Your own database is not used.
 
 ## Design choices
 
@@ -143,7 +168,7 @@ This small version has no Redis and no PostgreSQL. The backend checks one invoic
 
 ## Next
 
-Part 5: run the comparison with a real model and put the result here, whatever it is.
+Finish the comparison on all 60 invoices, with several trials. After that, see [docs/upgrade-progress.md](docs/upgrade-progress.md).
 
 ## Author
 

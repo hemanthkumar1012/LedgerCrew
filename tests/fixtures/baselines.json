@@ -1,0 +1,150 @@
+{
+ "about": "Decisions of the two baselines without AI. Update only after checking why they changed.",
+ "dataset": {
+  "seed": 7,
+  "invoices": 60,
+  "hash": "669756d7eea6ee03"
+ },
+ "cases": [
+  {
+   "invoice": "clean-500",
+   "system": "rules",
+   "approved": true,
+   "right_reason": null,
+   "wrong_fields": []
+  },
+  {
+   "invoice": "clean-500",
+   "system": "rules-upper",
+   "approved": true,
+   "right_reason": null,
+   "wrong_fields": []
+  },
+  {
+   "invoice": "clean-501",
+   "system": "rules",
+   "approved": false,
+   "right_reason": null,
+   "wrong_fields": null
+  },
+  {
+   "invoice": "clean-501",
+   "system": "rules-upper",
+   "approved": true,
+   "right_reason": null,
+   "wrong_fields": []
+  },
+  {
+   "invoice": "price-530",
+   "system": "rules",
+   "approved": false,
+   "right_reason": true,
+   "wrong_fields": null
+  },
+  {
+   "invoice": "price-530",
+   "system": "rules-upper",
+   "approved": false,
+   "right_reason": true,
+   "wrong_fields": null
+  },
+  {
+   "invoice": "gst_type-536",
+   "system": "rules",
+   "approved": false,
+   "right_reason": true,
+   "wrong_fields": null
+  },
+  {
+   "invoice": "gst_type-536",
+   "system": "rules-upper",
+   "approved": false,
+   "right_reason": true,
+   "wrong_fields": null
+  },
+  {
+   "invoice": "gst_type-537",
+   "system": "rules",
+   "approved": false,
+   "right_reason": false,
+   "wrong_fields": null
+  },
+  {
+   "invoice": "gst_type-537",
+   "system": "rules-upper",
+   "approved": false,
+   "right_reason": true,
+   "wrong_fields": null
+  },
+  {
+   "invoice": "bank_changed-527",
+   "system": "rules",
+   "approved": false,
+   "right_reason": false,
+   "wrong_fields": null
+  },
+  {
+   "invoice": "bank_changed-527",
+   "system": "rules-upper",
+   "approved": false,
+   "right_reason": true,
+   "wrong_fields": null
+  },
+  {
+   "invoice": "duplicate-524",
+   "system": "rules",
+   "approved": false,
+   "right_reason": true,
+   "wrong_fields": null
+  },
+  {
+   "invoice": "duplicate-524",
+   "system": "rules-upper",
+   "approved": false,
+   "right_reason": true,
+   "wrong_fields": null
+  },
+  {
+   "invoice": "duplicate-525",
+   "system": "rules",
+   "approved": false,
+   "right_reason": false,
+   "wrong_fields": null
+  },
+  {
+   "invoice": "duplicate-525",
+   "system": "rules-upper",
+   "approved": false,
+   "right_reason": true,
+   "wrong_fields": null
+  },
+  {
+   "invoice": "quantity-534",
+   "system": "rules",
+   "approved": false,
+   "right_reason": true,
+   "wrong_fields": null
+  },
+  {
+   "invoice": "quantity-534",
+   "system": "rules-upper",
+   "approved": false,
+   "right_reason": true,
+   "wrong_fields": null
+  },
+  {
+   "invoice": "quantity-533",
+   "system": "rules",
+   "approved": false,
+   "right_reason": false,
+   "wrong_fields": null
+  },
+  {
+   "invoice": "quantity-533",
+   "system": "rules-upper",
+   "approved": false,
+   "right_reason": true,
+   "wrong_fields": null
+  }
+ ]
+}

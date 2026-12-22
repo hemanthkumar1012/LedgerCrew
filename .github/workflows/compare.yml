@@ -12,6 +12,15 @@ on:
       pause:
         description: Seconds to wait between two checks (raise it for a small free quota)
         default: "5"
+      max_calls:
+        description: Stop after this many model calls (600 is enough for everything)
+        default: "80"
+      systems:
+        description: Any of one-agent, team, rules, rules-upper
+        default: one-agent,team
+      run:
+        description: Name of the run. Use a new one after a change (empty is the model's name)
+        default: ""
 
 permissions:
   contents: read
@@ -30,27 +39,29 @@ jobs:
       # Finished invoices are kept, so the next run goes on from there.
       - uses: actions/cache/restore@v4
         with:
-          path: evals/results/compare-*.jsonl
-          key: compare-${{ github.run_id }}
-          restore-keys: compare-
+          path: evals/runs
+          key: runs-${{ github.run_id }}
+          restore-keys: runs-
       - name: Compare
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ inputs.model }}
           LIMIT: ${{ inputs.limit }}
           PAUSE: ${{ inputs.pause }}
+          MAX_CALLS: ${{ inputs.max_calls }}
+          SYSTEMS: ${{ inputs.systems }}
+          RUN: ${{ inputs.run || inputs.model }}
         run: |
-          set -o pipefail
-          python -u -m evals.compare --limit "$LIMIT" --pause "$PAUSE" | tee output.txt
-          sed -n '/invoices finished by both/,$p' output.txt >> "$GITHUB_STEP_SUMMARY"
+          python -u -m evals.compare --limit "$LIMIT" --pause "$PAUSE" --systems "$SYSTEMS" --run "$RUN" --max-calls "$MAX_CALLS"
+          cat "evals/runs/$RUN/report.md" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/cache/save@v4
         if: always()
         with:
-          path: evals/results/compare-*.jsonl
-          key: compare-${{ github.run_id }}
+          path: evals/runs
+          key: runs-${{ github.run_id }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: results
-          path: evals/results/compare-*.jsonl
+          path: evals/runs
           if-no-files-found: ignore
