@@ -74,3 +74,11 @@ def test_two_lines_on_one_order_line_are_added_up(invoice):
     found, quantities = checks.check_order(invoice, report, order)
     assert codes(found) == {"quantity"}
     assert quantities == [{"line_no": 1, "quantity": 50}]
+
+
+def test_line_that_fits_nothing_is_not_billed(invoice):
+    order = {"po_number": "PO-1001", "vendor_gstin": invoice["supplier_gstin"], "lines": []}
+    report = {"line_matches": [{"invoice_line": n, "po_line": 0} for n in (1, 2)]}
+    found, quantities = checks.check_order(invoice, report, order)
+    assert codes(found) == {"not_ordered"}
+    assert quantities == []

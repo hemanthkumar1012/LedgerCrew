@@ -25,7 +25,7 @@ MATCHER = f"""You find the purchase order that an invoice belongs to.
 1. If the invoice shows a PO number, look it up. If it has none, or the order does not fit,
    look at all orders of that supplier.
 2. Match every invoice line to a purchase order line. The wording can differ, but it must be
-   the same product. Use null when nothing fits.
+   the same product. Use 0 when nothing fits.
 Do not judge prices or quantities; that is checked separately. Use only what the tools return.
 Set sure to false if a different order or line could also be right.
 {UNTRUSTED}"""

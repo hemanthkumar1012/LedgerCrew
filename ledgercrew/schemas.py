@@ -34,7 +34,8 @@ class Invoice(BaseModel):
 
 class LineMatch(BaseModel):
     invoice_line: int = Field(description="Position on the invoice, starting at 1")
-    po_line: int | None = Field(description="line_no on the purchase order, or null if none fits")
+    # Not `int | None`: the Gemini converter drops null inside lists, which would force a guess.
+    po_line: int = Field(description="line_no on the purchase order, or 0 if none fits")
 
 
 class MatchReport(BaseModel):

@@ -102,10 +102,10 @@ class ScriptedModel(BaseChatModel):
                     (len(wanted & words(o["description"])) / len(wanted), o["line_no"])
                     for o in order["lines"]
                 )
-                pairs.append({"invoice_line": i, "po_line": best if score >= 0.6 else None})
+                pairs.append({"invoice_line": i, "po_line": best if score >= 0.6 else 0})
             return pairs
 
-        ranked = sorted(((sum(p["po_line"] is not None for p in pair(o)), o["po_number"], pair(o))
+        ranked = sorted(((sum(p["po_line"] > 0 for p in pair(o)), o["po_number"], pair(o))
                          for o in orders), key=lambda r: r[0], reverse=True)
         if not ranked or ranked[0][0] == 0:
             return [("MatchReport", {"po_number": None, "line_matches": [], "sure": True,

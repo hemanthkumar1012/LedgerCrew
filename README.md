@@ -72,7 +72,7 @@ All companies, GSTINs and bank accounts are made up.
 
 ## Tests
 
-`pytest` runs 33 tests. The workflow tests use the real graph and real MCP servers; only the model is scripted. They cover every sample, sending an invoice twice, two invoices competing for the same goods, a failing or unsure agent, and a supervisor that tries to skip the checks.
+`pytest` runs 34 tests. The workflow tests use the real graph and real MCP servers; only the model is scripted. They cover every sample, sending an invoice twice, two invoices competing for the same goods, a failing or unsure agent, and a supervisor that tries to skip the checks.
 
 ## Known limits
 
