@@ -10,6 +10,7 @@ A team of AI agents that checks supplier invoices before they are paid. It appro
 
 **Status: parts 1 to 4 of 5.** The agents, vendor memory, queue and website work. Everything was tested with a scripted stand-in for the model. **It has not been run with a real Gemini key yet**, so there are no accuracy numbers here.
 
+<<<<<<< Updated upstream
 ```
              supervisor ----> reader
               /      \
@@ -23,6 +24,9 @@ A team of AI agents that checks supplier invoices before they are paid. It appro
         |                 |
       save  <-------  a person decides
 ```
+=======
+![A supervisor calls the reader, matcher and risk agents. Plain-code rules then save clean invoices and send any problem to a person](docs/how-it-works.png)
+>>>>>>> Stashed changes
 
 ## Who does what
 
