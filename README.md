@@ -119,3 +119,7 @@ This small version has no Redis and no PostgreSQL. The backend checks one invoic
 ## Next
 
 Part 5: a measured comparison with a real model.
+
+## Contributors
+
+Built by [V. Hemanth Kumar](https://github.com/hemanthkumar1012) with [Claude](https://github.com/claude) as AI pair programmer.
