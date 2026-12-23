@@ -8,7 +8,7 @@ A team of AI agents that checks supplier invoices before they are paid. It appro
 
 ![A 3D desk: a magnifier reads the invoice, the purchase order slides in and is tied to its line, a red pencil marks the raised price, and the invoice is lifted up for a person to decide](docs/desk.gif)
 
-The desk on the website shows the real steps of an invoice. The magnifier is the reader, the order sheet the matcher, the folder the risk agent, the red pencil the rules, and the stamp the final decision. The same invoice is always one click away as plain text.
+The desk on the website shows the real steps of an invoice. The magnifier is the reader, the order sheet the matcher, the folder the risk agent, the red pencil the rules, and the stamp the final decision. Drag to turn the desk, change the view, or press a step to stay on it. The same invoice is always one click away as plain text.
 
 **Status:** the agents, vendor memory, queue and website work. The automatic tests and the live demo use a scripted stand-in for the model. A first comparison with real Gemini covers 37 of 60 invoices, see [below](#one-agent-a-team-or-only-rules). Progress is in [docs/upgrade-progress.md](docs/upgrade-progress.md).
 

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { api, post, setKey, usePolling } from "./api.js";
-import AddInvoice from "./AddInvoice.jsx";
+import AddInvoice, { SAMPLES } from "./AddInvoice.jsx";
 import CaseView from "./CaseView.jsx";
 import Orders from "./Orders.jsx";
 import Results from "./Results.jsx";
@@ -22,6 +22,18 @@ export function statusOf(item) {
   if (item.status === "done") return outcome?.status === "approved" ? "Approved" : "Rejected";
   return STATUS[item.status];
 }
+
+const slug = (item) => statusOf(item).toLowerCase().replaceAll(" ", "-");
+
+/** Every state has its own sign, so it can be told apart without colours. */
+export const Status = ({ item }) => <span className={`status ${slug(item)}`}>{statusOf(item)}</span>;
+
+const TABS = [
+  ["", "Invoices", "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"],
+  ["orders", "Orders", "M5 5h14v16H5zM9 3h6v4H9zM9 12h6M9 16h4"],
+  ["tests", "Tests", "M4 12l5 5L20 6"],
+  ["system", "System", "M3 12h4l3-8 4 16 3-8h4"],
+];
 
 export const money = (value) =>
   value == null ? "" : value.toLocaleString("en-IN", { style: "currency", currency: "INR" });
@@ -141,19 +153,26 @@ function Desk({ info }) {
     }
   }
   const caseId = page.startsWith("case/") ? page.slice(5) : null;
-  const waiting = list?.filter((c) => c.status === "waiting").length;
+  const undecided = list?.filter((c) => c.status === "waiting") ?? [];
+  const waiting = undecided.length;
+  const added = (id) => {
+    setAdding(false);
+    reload();
+    location.hash = `/case/${id}`;
+  };
 
   return (
-    <div className={`desk ${caseId || PAGES.includes(page) ? "open" : ""}`}>
+    <div className={`desk ${caseId || PAGES.includes(page) ? "open" : ""} ${list?.length ? "" : "empty"}`}>
       <header>
         <a className="name" href="#/">LedgerCrew</a>
         <nav>
-          <a href="#/" aria-current={page === "" || caseId ? "page" : undefined}>Invoices</a>
-          <a href="#/orders" aria-current={page === "orders" ? "page" : undefined}>
-            Purchase orders
-          </a>
-          <a href="#/tests" aria-current={page === "tests" ? "page" : undefined}>Test results</a>
-          <a href="#/system" aria-current={page === "system" ? "page" : undefined}>System</a>
+          {TABS.map(([name, title, path]) => (
+            <a key={name} href={`#/${name}`}
+              aria-current={page === name || (!name && caseId) ? "page" : undefined}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d={path} /></svg>
+              {title}
+            </a>
+          ))}
         </nav>
         <button className="main" onClick={() => setAdding(true)}>Add an invoice</button>
       </header>
@@ -174,9 +193,7 @@ function Desk({ info }) {
                 <strong>{item.supplier || item.name}</strong>
                 <span className="amount">{money(item.total)}</span>
                 <span className="quiet">{item.invoice_number || "Not read yet"}</span>
-                <span className={`status ${statusOf(item).toLowerCase().replaceAll(" ", "-")}`}>
-                  {statusOf(item)}
-                </span>
+                <Status item={item} />
               </a>
             </li>
           ))}
@@ -196,38 +213,56 @@ function Desk({ info }) {
         ) : page === "system" ? (
           <System />
         ) : caseId ? (
-          <CaseView key={caseId} id={caseId} onChange={reload} />
+          <CaseView key={caseId} id={caseId} onChange={reload}
+            next={undecided.find((c) => c.case_id !== caseId)} />
         ) : (
-          <Welcome empty={list?.length === 0} onAdd={() => setAdding(true)} />
+          <Welcome next={undecided[0]} samples={info.samples} onAdded={added} />
         )}
       </main>
       {adding && (
         <AddInvoice samples={info.samples} uploads={info.uploads} onClose={() => setAdding(false)}
-          onAdded={(id) => {
-            setAdding(false);
-            reload();
-            location.hash = `/case/${id}`;
-          }} />
+          onAdded={added} />
       )}
     </div>
   );
 }
 
-function Welcome({ empty, onAdd }) {
+const QUICK = ["01_clean", "05_price_raised", "09_hidden_instruction"];
+
+function Welcome({ next, samples, onAdded }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  async function start(name) {
+    setBusy(true);
+    setError(null);
+    try {
+      onAdded((await post(`/samples/${name}`)).case_id);
+    } catch (problem) {
+      setError(problem.message);
+      setBusy(false);
+    }
+  }
   return (
     <section className="welcome">
       <div>
         <h1>Every invoice is checked before it is paid.</h1>
         <div>
           <p>
-            One agent reads it, one finds the purchase order, one looks for fraud. Fixed rules check
-            the money. If anything is wrong, the decision is yours.
+            Three AI agents read and match it. Fixed rules check the money. If anything is wrong,
+            the decision is yours.
           </p>
-          {empty ? (
-            <button className="main" onClick={onAdd}>Add an invoice</button>
-          ) : (
-            <p className="quiet">Open an invoice from the list to see what was found.</p>
+          {next && (
+            <a className="button" href={`#/case/${next.case_id}`}>
+              Decide about {next.supplier || next.name}
+            </a>
           )}
+          <h2>Try one</h2>
+          <div className="quick">
+            {QUICK.filter((name) => samples.includes(name)).map((name) => (
+              <button key={name} disabled={busy} onClick={() => start(name)}>{SAMPLES[name]}</button>
+            ))}
+          </div>
+          {error && <p className="error" role="alert">{error}</p>}
         </div>
       </div>
       <Suspense fallback={<div className="stage" />}>

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, post } from "./api.js";
 
-const SAMPLES = {
+export const SAMPLES = {
   "01_clean": "Everything is right",
   "02_no_po_number": "No order number on it",
   "03_duplicate": "Already paid once",

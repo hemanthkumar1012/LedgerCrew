@@ -57,6 +57,15 @@ export function marksOf(lines, findings) {
   return marks;
 }
 
+/** Steps for the bar under the desk, with their place among the beats. */
+export function stepsOf(beats) {
+  const names = { read: "Read", check: "Match", rules: "Check", ask: "Decide" };
+  return beats.flatMap((beat, at) => {
+    if (beat.kind === "stamp") return [{ at, name: beat.result === "approved" ? "Approved" : "Rejected" }];
+    return names[beat.kind] ? [{ at, name: names[beat.kind] }] : [];
+  });
+}
+
 export function captionOf(beat, { view = {}, status }) {
   const problems = view.findings?.length ?? 0;
   switch (beat?.kind) {

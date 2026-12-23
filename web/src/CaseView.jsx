@@ -1,6 +1,6 @@
-import { lazy, Suspense, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { post, usePolling } from "./api.js";
-import { money, statusOf } from "./App.jsx";
+import { money, Status } from "./App.jsx";
 import History from "./History.jsx";
 import { marksOf, workingNow } from "./progress.js";
 
@@ -40,7 +40,7 @@ function firstView(status) {
 
 const active = (status) => status === "queued" || status === "running";
 
-export default function CaseView({ id, onChange }) {
+export default function CaseView({ id, next, onChange }) {
   const { data, error, reload } = usePolling(`/cases/${id}`, (c) =>
     active(c.status) ? 700 : 5000,
   );
@@ -65,9 +65,7 @@ export default function CaseView({ id, onChange }) {
         <h1>{view.invoice?.supplier_name || data.name}</h1>
         <p>
           <span className="amount">{money(view.invoice?.total)}</span>
-          <span className={`status ${statusOf(data).toLowerCase().replaceAll(" ", "-")}`}>
-            {statusOf(data)}
-          </span>
+          <Status item={data} />
         </p>
       </div>
       <div className="document">
@@ -90,6 +88,11 @@ export default function CaseView({ id, onChange }) {
         )}
       </div>
       <div className="side">
+        {next && status !== "waiting" && !active(status) && (
+          <a className="button" href={`#/case/${next.case_id}`}>
+            Next to decide: {next.supplier || next.name}
+          </a>
+        )}
         {status === "failed" && <Failed id={id} error={data.error} onDone={refresh} />}
         {findings.length > 0 && (
           <section>
@@ -106,7 +109,7 @@ export default function CaseView({ id, onChange }) {
           </section>
         )}
         {status === "waiting" && (
-          <Decide key={view.question} id={id} view={view} onDone={refresh} />
+          <Decide key={view.question} id={id} view={view} problems={findings.length} onDone={refresh} />
         )}
         <Team steps={view.steps ?? []} status={status} />
         <details className="story" onToggle={(e) => setStory(e.currentTarget.open)}>
@@ -195,7 +198,22 @@ function useSend(onDone) {
   return { ...state, send };
 }
 
-function Decide({ id, view, onDone }) {
+const REASONS = ["Checked with the supplier by phone", "Agreed by the manager", "Known supplier, one-time change"];
+
+/** True while the element can be seen. */
+function useSeen(ref) {
+  const [seen, setSeen] = useState(true);
+  useEffect(() => {
+    const watch = new IntersectionObserver(([entry]) => setSeen(entry.isIntersecting));
+    watch.observe(ref.current);
+    return () => watch.disconnect();
+  }, []);
+  return seen;
+}
+
+function Decide({ id, view, problems, onDone }) {
+  const place = useRef(null);
+  const seen = useSeen(place);
   const [note, setNote] = useState("");
   const [order, setOrder] = useState("");
   const { busy, error, send } = useSend(onDone);
@@ -203,12 +221,17 @@ function Decide({ id, view, onDone }) {
     send(`/cases/${id}/answer`, { question: view.question, action, note, ...extra });
 
   return (
-    <section className="decide">
+    <section className="decide" ref={place}>
       <h2>Your decision</h2>
       {view.refused && <p className="error">Not saved: {view.refused.replace(/\.$/, "")}.</p>}
       <label htmlFor="note">Reason (kept for the next invoice from this supplier)</label>
       <textarea id="note" rows={2} maxLength={500} value={note}
         onChange={(e) => setNote(e.target.value)} />
+      <div className="reasons" role="group" aria-label="Common reasons">
+        {REASONS.map((text) => (
+          <button key={text} aria-pressed={note === text} onClick={() => setNote(text)}>{text}</button>
+        ))}
+      </div>
       <div className="buttons">
         <button className="main" disabled={busy || !note.trim()} onClick={() => answer("approve")}>
           Approve
@@ -231,6 +254,15 @@ function Decide({ id, view, onDone }) {
         </details>
       )}
       {error && <p className="error" role="alert">{error}</p>}
+      {!seen && (
+        <div className="jump">
+          <span>{problems === 1 ? "1 problem found" : `${problems} problems found`}</span>
+          <button className="main" onClick={() => place.current.scrollIntoView({
+            behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+            block: "center",
+          })}>Decide</button>
+        </div>
+      )}
     </section>
   );
 }

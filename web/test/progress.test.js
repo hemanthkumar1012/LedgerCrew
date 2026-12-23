@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { beatsOf, marksOf, workingNow } from "../src/progress.js";
+import { beatsOf, marksOf, stepsOf, workingNow } from "../src/progress.js";
 import recording from "../src/recording.json" with { type: "json" };
 
 const says = (...pairs) => pairs.map(([who, text]) => ({ who, text }));
@@ -48,4 +48,12 @@ test("a finding marks the right line", () => {
 test("the recording on the start page is a real, unfinished case", () => {
   assert.equal(kinds(recording.item).at(-1), "ask");
   assert.equal(Object.keys(marksOf(recording.item.document.split("\n"), recording.item.view.findings)).length, 1);
+});
+
+test("the step bar points at the right beats", () => {
+  const steps = [...stopped, ...says(["person", "Asha: reject"], ["ledger", "saved as rejected"])];
+  const beats = beatsOf({ status: "done", view: { steps, outcome: { status: "rejected" } } });
+  const bar = stepsOf(beats);
+  assert.deepEqual(bar.map((s) => s.name), ["Read", "Match", "Check", "Decide", "Rejected"]);
+  assert.deepEqual(bar.map((s) => beats[s.at].kind), ["read", "check", "rules", "ask", "stamp"]);
 });

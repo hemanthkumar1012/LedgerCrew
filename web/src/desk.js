@@ -4,7 +4,8 @@
 import {
   AmbientLight, BoxGeometry, CanvasTexture, CatmullRomCurve3, CircleGeometry, CylinderGeometry,
   DirectionalLight, Group, LatheGeometry, Mesh, MeshBasicMaterial, MeshStandardMaterial,
-  PerspectiveCamera, PlaneGeometry, Quaternion, Raycaster, Scene, ShadowMaterial, SRGBColorSpace,
+  PerspectiveCamera, PlaneGeometry, Quaternion, Raycaster, Scene, ShadowMaterial, Shape,
+  ExtrudeGeometry, SRGBColorSpace,
   TorusGeometry, TubeGeometry, Vector2, Vector3, WebGLRenderer,
 } from "three";
 import { marksOf } from "./progress.js";
@@ -25,16 +26,25 @@ function lengthOf(beat, marks) {
   }[beat.kind];
 }
 
+/** Camera angles in radians: how high above the desk, and how far to the side. */
+const ANGLES = { follow: [1.17, 0], top: [1.53, 0], side: [0.66, 0.5] };
+
 export class Desk {
-  constructor(canvas, { text, onBeat, onRaise }) {
+  /** `labels` are page elements by object name. They are moved along with the objects. */
+  constructor(canvas, { text, labels, onBeat, onRaise }) {
+    this.labels = labels;
+    this.view = "follow";
+    this.drag = new Vector2(); // turned by hand: sideways, up
+    this.hold = false;
+    this.asked = null;
+    this.bend = 0;
+    this.shake = 0;
     this.onBeat = onBeat;
     this.onRaise = onRaise;
     this.renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true });
     this.renderer.shadowMap.enabled = true;
     this.scene = new Scene();
     this.camera = new PerspectiveCamera(30, 1, 0.1, 60);
-    this.look = new Vector2();
-    this.lookAt = new Vector2();
     this.beats = [];
     this.at = -1;
     this.t = 0;
@@ -52,6 +62,9 @@ export class Desk {
     this.makePencil();
     this.makeStamp();
     this.makeTray();
+    this.makeMat();
+    this.objects = { reader: this.lens, matcher: this.order, risk: this.folder, rules: this.pencil,
+      stamp: this.stamp, invoice: this.invoice };
     this.threads = new Group();
     this.scene.add(this.threads);
   }
@@ -308,6 +321,24 @@ export class Desk {
     this.tray = tray;
   }
 
+  /** The writing mat under the invoice. */
+  makeMat() {
+    const w = SHEET + 0.9, h = this.invoice.userData.height + 0.62, round = 0.16;
+    const shape = new Shape();
+    shape.moveTo(-w / 2 + round, -h / 2);
+    for (const [x, y, dx, dy] of [[1, -1, 0, 1], [1, 1, -1, 0], [-1, 1, 0, -1], [-1, -1, 1, 0]]) {
+      const cx = (x * w) / 2, cy = (y * h) / 2;
+      shape.lineTo(cx - (dy ? x * round : 0), cy - (dy ? 0 : y * round));
+      shape.quadraticCurveTo(cx, cy, cx + dx * round, cy + dy * round);
+    }
+    const mat = this.solid(new ExtrudeGeometry(shape, { depth: 0.008, bevelEnabled: false }), "#9fc0a6", {
+      roughness: 0.95 });
+    mat.castShadow = false;
+    mat.receiveShadow = true;
+    mat.quaternion.copy(FLAT);
+    this.scene.add(mat);
+  }
+
   // ---- what happened
 
   /** `order` is the purchase order that the matcher chose, or null. */
@@ -325,6 +356,7 @@ export class Desk {
     this.links = matches
       .map(({ line, po_line }) => ({ row: lines.findIndex((l) => l.includes(line)), po_line }))
       .filter((m) => m.row >= 0 && m.row < this.paper.room && m.po_line > 0 && m.po_line < 6);
+    if (beats.length > this.beats.length) this.hold = false; // something new happened
     this.beats = beats;
     this.tie();
     if (skip || this.still || this.at >= beats.length) this.finish();
@@ -335,17 +367,52 @@ export class Desk {
   go(at) {
     this.at = at;
     this.t = 0;
-    this.onBeat(this.beats[at]);
+    this.shaken = false;
+    this.onBeat(this.beats[at], at);
   }
 
   finish() {
     this.at = this.beats.length - 1;
     this.t = 1e6;
-    this.onBeat(this.beats[this.at]);
+    this.onBeat(this.beats[this.at], this.at);
     this.snap = true;
   }
 
+  /** Show one step and stay there. */
+  jump(at) {
+    this.raise(false);
+    this.go(at);
+    this.hold = true;
+    if (this.still) {
+      this.t = 1e6;
+      this.snap = true;
+    }
+    this.wake();
+  }
+
+  setView(name) {
+    this.view = name;
+    this.drag.set(0, 0);
+    if (this.still) this.snap = true;
+    this.wake();
+  }
+
+  turn(dx, dy) {
+    if (this.lifted) return;
+    this.drag.x = clamp(this.drag.x - dx * 0.006, -1.3, 1.3);
+    this.drag.y = clamp(this.drag.y + dy * 0.005, -0.75, 0.4);
+    this.wake();
+  }
+
+  /** Show what an object is, or nothing. */
+  ask(name) {
+    this.asked = this.asked === name ? null : name;
+    this.wake();
+  }
+
   replay() {
+    this.hold = false;
+    this.asked = null;
     this.marks.forEach((m) => (m.done = 0));
     this.raise(false);
     this.go(0);
@@ -360,10 +427,17 @@ export class Desk {
     this.wake();
   }
 
+  /** Name of the object at this place, both from -1 to 1. */
   hit(x, y) {
     const ray = new Raycaster();
     ray.setFromCamera(new Vector2(x, y), this.camera);
-    return ray.intersectObject(this.invoice).length > 0;
+    const names = Object.keys(this.objects).filter((n) => this.objects[n].visible);
+    const [first] = ray.intersectObjects(names.map((n) => this.objects[n]));
+    if (!first) return null;
+    return names.find((n) => {
+      for (let o = first.object; o; o = o.parent) if (o === this.objects[n]) return true;
+      return false;
+    });
   }
 
   /** Last beat of this kind that has started, and whether it is running now. */
@@ -388,33 +462,51 @@ export class Desk {
       : { order: [-2.33, -0.5, 0.07], folder: [2.2, -0.5, -0.08], tray: [-7.6, 0],
           lens: [1.95, 1.2], pencil: [-0.85, deep + 0.36], stamp: [-2.35, 1.0],
           x: 3.3, back: -1.6, front: deep + 0.75 };
+    this.size = [width, height];
     this.camera.aspect = aspect;
-    this.frame();
     this.camera.updateProjectionMatrix();
+    this.frame();
     this.tie();
     this.snap = true;
     this.wake();
   }
 
-  /** Move the camera back until everything on the desk fits. */
+  /** For each view and each part of the desk, how far away the camera must be to see all of it. */
   frame() {
     const { x, back, front } = this.spots;
-    const middle = new Vector3(0, 0, (back + front) / 2);
-    const way = new Vector3(0, 1, 0.42).normalize();
-    this.camera.up.set(0, 1, 0);
-    for (let far = 5; far < 40; far += 0.2) {
-      this.camera.position.copy(middle).addScaledVector(way, far);
-      this.camera.lookAt(middle);
-      this.camera.updateMatrixWorld();
-      this.camera.updateProjectionMatrix();
-      const fits = [[-x, back], [x, back], [-x, front], [x, front]].every(([px, pz]) => {
-        const p = new Vector3(px, 0, pz).project(this.camera);
-        return Math.abs(p.x) < 0.97 && Math.abs(p.y) < 0.95;
-      });
-      if (fits) break;
+    const deep = this.invoice.userData.height / 2, half = SHEET / 2;
+    const areas = {
+      desk: [-x, x, back, front],
+      paper: [-half - 0.55, half + 0.55, -deep - 0.3, deep + 0.4],
+      check: this.narrow ? [-x, x, back, deep] : [-x, x, back, deep + 0.1],
+    };
+    this.poses = {};
+    for (const view of Object.keys(ANGLES)) {
+      for (const [area, [left, right, far, near]] of Object.entries(areas)) {
+        const middle = new Vector3((left + right) / 2, 0, (far + near) / 2);
+        const pose = { middle, high: ANGLES[view][0], side: ANGLES[view][1], away: 4 };
+        for (; pose.away < 45; pose.away += 0.2) {
+          this.place(pose);
+          const fits = [[left, far], [right, far], [left, near], [right, near]].every(([px, pz]) => {
+            const p = new Vector3(px, 0, pz).project(this.camera);
+            return Math.abs(p.x) < 0.98 && Math.abs(p.y) < 0.95;
+          });
+          if (fits) break;
+        }
+        if (view === "side") pose.away *= 0.86; // the corners of the desk are empty
+        this.poses[`${view} ${area}`] = pose;
+      }
     }
-    this.home = this.camera.position.clone();
-    this.middle = middle;
+  }
+
+  place({ middle, high, side, away }) {
+    this.camera.position.set(
+      middle.x + Math.sin(side) * Math.cos(high) * away,
+      Math.sin(high) * away,
+      middle.z + Math.cos(side) * Math.cos(high) * away,
+    );
+    this.camera.lookAt(middle);
+    this.camera.updateMatrixWorld();
   }
 
   /** Threads between the lines of the order and the lines of the invoice. */
@@ -482,12 +574,13 @@ export class Desk {
     this.t += dt;
     const beat = this.beats[this.at];
     const long = lengthOf(beat, this.marks.length);
-    if (this.t >= long && beat.done && this.beats[this.at + 1]) this.go(this.at + 1);
-    this.busy = this.t < long || !this.beats[this.at].done;
+    if (!this.hold && this.t >= long && beat.done && this.beats[this.at + 1]) this.go(this.at + 1);
+    this.busy = this.t < long + 1 || !this.beats[this.at].done;
     const { t } = this;
     const read = this.part("read"), check = this.part("check"), rules = this.part("rules");
     const lifted = this.raised || (this.part("ask").now && t > 0.35);
-    this.moveCamera(dt);
+    this.lifted = lifted;
+    this.moveCamera(dt, long);
     this.moveInvoice(dt, lifted);
     this.moveLens(dt, read.now, t, lifted);
     this.moveOrder(dt, check, t);
@@ -495,16 +588,74 @@ export class Desk {
     this.moveFolder(dt, check, t);
     this.movePencil(dt, rules, t);
     this.moveStamp(dt, t);
+    this.moveLabels();
     this.snap = false;
   }
 
-  moveCamera(dt) {
-    const part = this.snap ? 1 : 1 - Math.exp(-5 * dt);
-    this.moved = Math.max(this.moved, this.look.distanceTo(this.lookAt) * 0.5);
-    this.look.lerp(this.lookAt, part);
-    this.camera.position.set(this.home.x + this.look.x * 0.55, this.home.y, this.home.z - this.look.y * 0.4);
-    this.camera.lookAt(this.middle);
-    this.camera.updateMatrixWorld();
+  /** The camera goes closer to the part of the desk where the work is. */
+  moveCamera(dt, long) {
+    const { kind } = this.beats[this.at];
+    const over = !this.hold && this.at === this.beats.length - 1 && this.t > long + 0.6;
+    const area = this.view !== "follow" || over || this.lifted ? "desk"
+      : { read: "paper", check: "check", rules: "paper", stamp: "paper" }[kind] ?? "desk";
+    const goal = this.poses[`${this.view} ${area}`];
+    const high = clamp(goal.high + this.drag.y, 0.35, 1.54), side = goal.side + this.drag.x;
+    const away = goal.away * (1 + Math.abs(this.drag.x) * 0.12 + Math.abs(high - goal.high) * 0.1);
+    this.now ??= { ...goal, middle: goal.middle.clone() };
+    const part = this.snap ? 1 : 1 - Math.exp(-3.6 * dt);
+    const { now } = this;
+    this.moved = Math.max(this.moved, now.middle.distanceTo(goal.middle), Math.abs(now.away - away),
+      Math.abs(now.high - high), Math.abs(now.side - side));
+    now.middle.lerp(goal.middle, part);
+    now.away += (away - now.away) * part;
+    now.high += (high - now.high) * part;
+    now.side += (side - now.side) * part;
+    this.shake *= Math.exp(-9 * dt);
+    this.place({ ...now, away: now.away + Math.sin(this.t * 70) * this.shake });
+  }
+
+  /** Paper bends while it is lifted or put down. */
+  bendInvoice(dt, goal) {
+    const place = this.invoice.geometry.attributes.position;
+    this.flat ??= Float32Array.from({ length: place.count }, (_, i) => place.getZ(i));
+    const want = this.still ? 0 : clamp(goal, -0.42, 0.42);
+    this.bend += (want - this.bend) * (1 - Math.exp(-9 * dt));
+    if (Math.abs(this.bend - (this.bent ?? 0)) < 0.002) return;
+    this.bent = this.bend;
+    const { height } = this.invoice.userData;
+    for (let i = 0; i < place.count; i++) {
+      const end = (2 * place.getY(i)) / height;
+      place.setZ(i, this.flat[i] + this.bend * end * end);
+    }
+    place.needsUpdate = true;
+    this.invoice.geometry.computeVertexNormals();
+  }
+
+  moveLabels() {
+    if (!this.labels || !this.size) return;
+    const beat = this.beats[this.at];
+    const busy = this.hold || this.busy;
+    const active = !busy || this.lifted ? []
+      : { read: ["reader"], check: beat.who, rules: ["rules"], stamp: ["stamp"] }[beat.kind] ?? [];
+    const [width, height] = this.size;
+    for (const [name, element] of Object.entries(this.labels)) {
+      const show = !this.lifted && (active.includes(name) || this.asked === name);
+      element.classList.toggle("shown", show);
+      element.classList.toggle("asked", this.asked === name);
+      element.classList.toggle("ready", !!beat.finished?.includes(name) || this.hold);
+      if (!show) continue;
+      const point = this.objects[name].position.clone();
+      point.y += name === "stamp" ? 1 : 0.15;
+      if (name === "matcher") point.z -= 0.8;
+      if (name === "risk") point.z -= 1.05;
+      if (name === "reader") point.z -= 0.5;
+      if (name === "rules") point.x += 0.8;
+      point.project(this.camera);
+      const w = element.offsetWidth / 2 + 6, h = element.offsetHeight + 50; // below the view buttons
+      const left = clamp(((point.x + 1) / 2) * width, w, width - w);
+      const top = clamp(((1 - point.y) / 2) * height, h, height - 4);
+      element.style.transform = `translate(${left}px, ${top}px) translate(-50%, -100%)`;
+    }
   }
 
   moveInvoice(dt, lifted) {
@@ -513,15 +664,18 @@ export class Desk {
     const tray = this.beats[this.at].kind === "tray";
     const [x, z] = this.spots.tray;
     this.tray.position.set(x, 0, z);
+    this.tray.visible = tray || this.invoice.position.distanceTo(this.tray.position) < 2;
     if (lifted) {
       // In front of the camera and square to it, so the text can be read.
       const { width, height } = this.invoice.userData;
       const half = Math.tan((this.camera.fov * Math.PI) / 360);
       const far = Math.max(height / (2 * half), width / (2 * half * this.camera.aspect)) * 1.04;
       const spot = new Vector3(0, 0, -far).applyMatrix4(this.camera.matrixWorld);
+      this.bendInvoice(dt, this.invoice.position.distanceTo(spot) * 0.09);
       this.toward(this.invoice, spot, this.camera.quaternion, dt, 5);
     } else {
       const press = this.beats[this.at].kind === "stamp" && Math.abs(this.t - 0.62) < 0.05 ? 0.004 : 0.02;
+      this.bendInvoice(dt, (this.invoice.position.y - 0.02) * 0.07);
       this.toward(this.invoice, tray ? new Vector3(x, 0.08, z) : new Vector3(0, press, 0), FLAT, dt, 6);
     }
   }
@@ -629,6 +783,10 @@ export class Desk {
     else if (now && t < 0.78) this.toward(this.stamp, spot.setY(0.03), aim, dt, 32);
     else this.toward(this.stamp, home, straight, dt, 6);
     const ink = now && t > 0.6 ? beat.result : null;
+    if (ink && t < 0.8 && !this.shaken) {
+      this.shaken = true;
+      if (!this.still) this.shake = 0.09;
+    }
     if (ink !== (this.inked ?? null)) {
       this.inked = ink;
       this.drawInvoice();
