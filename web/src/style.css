@@ -76,6 +76,8 @@ aside li a[aria-current] { background: var(--paper); }
 .welcome > div > div { display: grid; gap: .75rem; justify-items: start; }
 .welcome h1 { font-size: 2.5rem; line-height: 1.1; letter-spacing: -.015em; text-wrap: balance; }
 .alone { max-width: 24rem; margin: 18vh auto 0; padding: 0 1.5rem; display: grid; gap: 1rem; justify-items: start; }
+.waking { max-width: 960px; margin: 0 auto; padding: 2.5rem 1.5rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+.waking p { max-width: 60ch; }
 .alone form { display: grid; gap: .625rem; width: 100%; }
 
 .again { padding: 1rem 1.5rem; display: grid; gap: .5rem; justify-items: start; }

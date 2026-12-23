@@ -34,8 +34,13 @@ export async function api(path, options = {}) {
   const body = await response.json().catch(() => null);
   if (!response.ok) {
     const detail = typeof body?.detail === "string" ? body.detail : null;
-    const error = new Error(detail || `The server had a problem (${response.status}). Try again.`);
+    // A sleeping server answers like this until it has started.
+    const starting = !detail && [502, 503, 504].includes(response.status);
+    const error = new Error(detail || (starting
+      ? "The server is starting. Try again in a moment."
+      : `The server had a problem (${response.status}). Try again.`));
     error.status = response.status;
+    error.starting = starting;
     throw error;
   }
   return body;

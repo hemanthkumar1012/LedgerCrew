@@ -7,6 +7,7 @@ import Results from "./Results.jsx";
 import System from "./System.jsx";
 
 const Replay = lazy(() => import("./Replay.jsx"));
+const WAKING = 180_000; // milliseconds
 const PAGES = ["orders", "tests", "system"];
 
 const STATUS = {
@@ -49,9 +50,29 @@ export default function App() {
       setProblem,
     );
   useEffect(() => {
-    load();
-    const timer = setTimeout(() => setSlow(true), 2500);
-    return () => clearTimeout(timer);
+    // The free server sleeps after a quiet time. Keep asking until it is awake.
+    const giveUp = Date.now() + WAKING;
+    let timer;
+    let stopped = false;
+    async function wake() {
+      try {
+        const data = await api("/info");
+        if (!stopped) setInfo(data);
+      } catch (error) {
+        if (stopped) return;
+        if (error.starting && Date.now() < giveUp) {
+          setSlow(true);
+          timer = setTimeout(wake, 3000);
+        } else setProblem(error);
+      }
+    }
+    wake();
+    const late = setTimeout(() => setSlow(true), 2500);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      clearTimeout(late);
+    };
   }, []);
 
   if (problem?.status === 401) return <KeyForm onDone={load} />;
@@ -65,9 +86,15 @@ export default function App() {
     );
   if (info) return <Desk info={info} />;
   return slow ? (
-    <main className="alone" role="status">
+    <main className="waking">
       <h1>LedgerCrew</h1>
-      <p>The server is waking up. After a quiet time this can take about a minute.</p>
+      <p role="status">
+        The free server is waking up. This can take a minute or two, and the page opens by itself.
+        Until then, here is a recorded check.
+      </p>
+      <Suspense fallback={<div className="stage" />}>
+        <Replay />
+      </Suspense>
     </main>
   ) : null;
 }
