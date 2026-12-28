@@ -13,8 +13,9 @@ export const SAMPLES = {
   "09_hidden_instruction": "Tells the AI to approve it",
 };
 
-export default function AddInvoice({ samples, uploads, onAdded, onClose }) {
+export default function AddInvoice({ dropped, samples, uploads, onAdded, onClose }) {
   const dialog = useRef(null);
+  const [files, setFiles] = useState(dropped);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
@@ -32,6 +33,8 @@ export default function AddInvoice({ samples, uploads, onAdded, onClose }) {
   }
 
   function upload(file) {
+    if (!/\.(pdf|txt)$/i.test(file.name)) return setError("Choose a PDF or TXT file.");
+    if (file.size > 2000000 || !file.size) return setError("Choose a non-empty file up to 2 MB.");
     const form = new FormData();
     form.append("file", file);
     add(() => api("/cases", { method: "POST", body: form }));
@@ -40,11 +43,18 @@ export default function AddInvoice({ samples, uploads, onAdded, onClose }) {
   return (
     <dialog ref={dialog} onClose={onClose} aria-labelledby="add-title">
       <h2 id="add-title">Add an invoice</h2>
-      {uploads && <label className="file">
-        <span>Choose a PDF or text file</span>
+      {uploads && <label className="file" onDragOver={event => event.preventDefault()}
+        onDrop={event => {
+          event.preventDefault();
+          if (!busy) { setFiles(Array.from(event.dataTransfer.files)); setError(null); }
+        }}>
+        <span>Drop or choose one PDF or text file</span>
         <input type="file" accept=".pdf,.txt" disabled={busy}
-          onChange={(e) => e.target.files[0] && upload(e.target.files[0])} />
+          onChange={e => { setFiles(Array.from(e.target.files)); setError(null); }} />
       </label>}
+      {files?.length > 1 && <p role="alert">Choose one invoice at a time.</p>}
+      {files?.length === 1 && <button className="main confirm-file" disabled={busy}
+        onClick={() => upload(files[0])}>{busy ? "Uploading…" : "Upload " + files[0].name}</button>}
       {error && <p className="error" role="alert">{error}</p>}
       {samples.length > 0 && <h3>{uploads ? "Or try a sample" : "Choose a sample"}</h3>}
       <div className="samples">

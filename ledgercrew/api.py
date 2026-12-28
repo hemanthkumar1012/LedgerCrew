@@ -219,7 +219,8 @@ def list_cases(request: Request, _: Reviewer):
         view = case["view"]
         invoice = view.get("invoice") or {}
         rows.append({
-            "case_id": case["case_id"], "name": case["name"], "status": case["status"],
+            "case_id": case["case_id"], "name": case["name"],
+            "status": case["status"], "label": case["label"],
             "created": case["created"], "supplier": invoice.get("supplier_name"),
             "invoice_number": invoice.get("invoice_number"), "total": invoice.get("total"),
             "findings": len(view.get("findings") or []), "outcome": view.get("outcome"),
@@ -238,8 +239,26 @@ def must_get(request: Request, case_id: str) -> dict:
 def get_case(request: Request, case_id: str, _: Reviewer):
     case = must_get(request, case_id)
     return {k: case[k] for k in ("case_id", "name", "status", "created", "document", "error")} | {
-        "view": case["view"]
+        "view": case["view"], "label": case["label"]
     }
+
+
+class Label(BaseModel):
+    label: str = Field(max_length=80)
+
+
+@app.post("/api/cases/{case_id}/label")
+def edit_label(request: Request, case_id: str, body: Label, _: Reviewer):
+    if not config.personal():
+        raise HTTPException(404, "Labels require a private workspace.")
+    label = body.label.strip() or None
+    with request.state.engine.begin() as conn:
+        updated = conn.execute(
+            db.cases.update().where(db.cases.c.case_id == case_id).values(label=label)
+        )
+        if not updated.rowcount:
+            raise HTTPException(404, "There is no such case.")
+    return {"label": label}
 
 
 @app.post("/api/cases/{case_id}/answer", status_code=202)

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { post, usePolling } from "./api.js";
-import { money, Status } from "./App.jsx";
+import { money } from "./invoices.js";
+import { Status } from "./Status.jsx";
 import History from "./History.jsx";
 import { marksOf, workingNow } from "./progress.js";
 
@@ -40,7 +41,7 @@ function firstView(status) {
 
 const active = (status) => status === "queued" || status === "running";
 
-export default function CaseView({ id, next, onChange }) {
+export default function CaseView({ personal, id, next, onChange }) {
   const { data, error, reload } = usePolling(`/cases/${id}`, (c) =>
     active(c.status) ? 700 : 5000,
   );
@@ -62,13 +63,16 @@ export default function CaseView({ id, next, onChange }) {
     <article className="case">
       <a className="back" href="#/">All invoices</a>
       <div className="head">
-        <h1>{view.invoice?.supplier_name || data.name}</h1>
+        <div className="case-title">
+          <h1>{data.label || view.invoice?.supplier_name || data.name}</h1>
+          {personal && <LabelEditor id={id} data={data} refresh={refresh} />}
+        </div>
         <p>
           <span className="amount">{money(view.invoice?.total)}</span>
           <Status item={data} />
         </p>
       </div>
-      <div className="document">
+      <div className="document" data-view={shown}>
         {!broken && (
           <div className="views" role="group" aria-label="Show the invoice as">
             <button aria-pressed={shown === "desk"} onClick={() => choose("desk")}>Desk</button>
@@ -277,4 +281,43 @@ function Failed({ id, error: reason, onDone }) {
       {error && <p className="error">{error}</p>}
     </section>
   );
+}
+
+function LabelEditor({ id, data, refresh }) {
+  const [draft, setDraft] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function save(event) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      await post(`/cases/${id}/label`, { label: draft });
+      setDraft(null);
+      refresh();
+    } catch (problem) {
+      setError(problem.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (draft === null) return <div className="label-actions">
+    {data.label && <small>{data.view.invoice?.supplier_name || data.name}</small>}
+    <button onClick={() => { setError(""); setDraft(data.label || ""); }}>
+      {data.label ? "Edit label" : "Add label"}
+    </button>
+  </div>;
+  return <form className="label-editor" onSubmit={save} onKeyDown={e => {
+    if (e.key === "Escape" && !busy) setDraft(null);
+  }}>
+    <label>Private invoice label
+      <input autoFocus maxLength={80} value={draft} disabled={busy}
+        placeholder="For example, Office supplies" onChange={e => setDraft(e.target.value)} />
+    </label>
+    <small>Leave blank to remove the label. The original invoice stays unchanged.</small>
+    <div className="label-actions">
+      <button className="main" disabled={busy}>{busy ? "Saving…" : "Save"}</button>
+      <button type="button" disabled={busy} onClick={() => setDraft(null)}>Cancel</button>
+    </div>
+    {error && <p className="error" role="alert">{error}</p>}
+  </form>;
 }

@@ -54,7 +54,7 @@ def get(engine, case_id: str) -> dict | None:
 
 
 def recent(engine, limit: int = 100) -> list[dict]:
-    query = sa.select(t.c.case_id, t.c.name, t.c.status, t.c.created, t.c.view)
+    query = sa.select(t.c.case_id, t.c.name, t.c.label, t.c.status, t.c.created, t.c.view)
     with engine.connect() as conn:
         return [dict(r) for r in conn.execute(
             query.order_by(t.c.created.desc()).limit(limit)).mappings()]

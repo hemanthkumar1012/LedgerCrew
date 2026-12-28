@@ -16,6 +16,7 @@ function Tour({ close }) {
 }
 
 export default function Access({ onReady }) {
+  const [visible, setVisible] = useState(false);
   const [signup, setSignup] = useState(false);
   const [tour, setTour] = useState(false);
   const [mode, setMode] = useState(null);
@@ -63,23 +64,24 @@ export default function Access({ onReady }) {
         strokeWidth="3" strokeLinecap="round" fill="none"/></svg>LedgerCrew</div>
     <section className="pitch">
       <h1>Catch invoice errors<br/>before you pay.</h1>
-      <p>AI agents read invoices, match purchase orders and flag discrepancies for your review.</p>
-      <div className="receipt" aria-hidden="true">
+      <p>Compare invoice amounts with purchase orders and review price differences before approval.</p>
+      <div className="papers" aria-hidden="true"><div className="receipt" aria-hidden="true">
         <div><strong>Invoice SS/26/213</strong><small>Needs review</small></div>
         <div>A4 copier paper <span>20 reams</span></div>
-        <div>Order price <b>₹250.00</b></div>
-        <div>Invoiced price <b>₹265.00</b></div>
+        <div><span>Order price · <b>₹250.00</b></span></div>
+        <div>Invoiced price <b className="highlight">₹265.00</b></div>
         <div>Price difference <b>+ ₹300.00</b></div>
-      </div>
+      </div><i className="lens">₹265.00</i></div>
     </section>
-    <section className="gate">
+    <section className="gate" data-mode={signup ? "signup" : "login"}>
       <h2>{signup ? "Create account" : "Welcome back"}</h2>
       <p>{signup ? "Create your own invoice workspace." : "Sign in to your invoice workspace."}</p>
       <form onSubmit={submit}>
         <label>Email address<input name="email" type="email" required maxLength={254}
           placeholder="you@company.com" autoComplete="username" /></label>
-        <label>Password<input name="password" type="password" required minLength={12} maxLength={256}
+        <div className="password"><label>Password<input name="password" type={visible ? "text" : "password"} required minLength={12} maxLength={256}
           placeholder="At least 12 characters" autoComplete={signup ? "new-password" : "current-password"} /></label>
+          <button type="button" aria-label={visible ? "Hide password" : "Show password"} onClick={() => setVisible(!visible)}>{visible ? "Hide" : "Show"}</button></div>
         {signup && mode === "team" && <label>Reviewer key<input required name="invite"
           type="password" autoComplete="off" placeholder="Provided by your administrator" /></label>}
         {signup && mode === "personal" && <p>Only you can access your invoices. Storage on this free server is temporary.</p>}
@@ -88,7 +90,7 @@ export default function Access({ onReady }) {
         <button className="main" disabled={busy}>{busy ? "Please wait…" : signup ? "Create account" : "Sign in"} →</button>
       </form>
       <div className="switch">{signup ? "Already registered?" : "New to LedgerCrew?"}{" "}
-        <button disabled={busy} onClick={() => { setSignup(!signup); setError(""); }}>
+        <button disabled={busy} onClick={() => { setVisible(false); setSignup(!signup); setError(""); }}>
           {signup ? "Sign in" : "Sign up"}</button></div>
       <button className="recruit" disabled={busy} onClick={() => setTour(true)}>
         <span aria-hidden="true">▷</span> Recruiter demo <span aria-hidden="true">↗</span>

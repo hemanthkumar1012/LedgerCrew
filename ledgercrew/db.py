@@ -77,6 +77,7 @@ cases = sa.Table(
     metadata,
     sa.Column("case_id", sa.String, primary_key=True),
     sa.Column("name", sa.String, nullable=False),
+    sa.Column("label", sa.String(80)),
     sa.Column("document", sa.String, nullable=False),
     sa.Column("status", sa.String, nullable=False, index=True),
     sa.Column("created", sa.Float, nullable=False),
