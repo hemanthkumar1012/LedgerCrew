@@ -105,7 +105,10 @@ function Desk({ info }) {
         <button className="main" onClick={() => setAdding(true)}>Add an invoice</button>
       </header>
       {resetError && <p className="notice error" role="alert">{resetError}</p>}
-      {!resetError && info.scripted && (
+      {!resetError && info.personal && (
+        <p className="notice">Private workspace · Only you can see your invoices · Temporary storage</p>
+      )}
+      {!resetError && !info.personal && info.scripted && (
         <p className="notice">
           Demo without AI: a fixed script plays the agents. The workflow, tools and rules are real.
         </p>
@@ -144,7 +147,18 @@ function Desk({ info }) {
           <CaseView key={caseId} id={caseId} onChange={reload}
             next={undecided.find((c) => c.case_id !== caseId)} />
         ) : (
-          <Welcome next={undecided[0]} samples={info.samples} onAdded={added} />
+          info.personal ? (
+            <section className="private-home">
+              <h1>Your private workspace</h1>
+              <p>{list?.length ? "Choose an invoice to review its details and history." :
+                "Add your first invoice to start a review."}</p>
+              {info.scripted && <p>The local reader checks structured invoice text using fixed rules.
+                Review the extracted details before making a decision.</p>}
+              {waiting > 0 && <a className="button" href={`#/case/${undecided[0].case_id}`}>Review next invoice</a>}
+              <button className="main" onClick={() => setAdding(true)}>Upload invoice</button>
+              <p className="quiet">Server restarts can clear accounts and files. Keep your originals.</p>
+            </section>
+          ) : <Welcome next={undecided[0]} samples={info.samples} onAdded={added} />
         )}
       </main>
       {adding && (

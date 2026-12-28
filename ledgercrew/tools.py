@@ -30,6 +30,9 @@ class ToolError(RuntimeError):
 class Toolbox:
     """Keeps one session open per server, instead of a new process for every call."""
 
+    def __init__(self, database_url=None):
+        self.database_url = database_url or config.database_url()
+
     async def __aenter__(self):
         client = MultiServerMCPClient(
             {
@@ -37,7 +40,7 @@ class Toolbox:
                     "transport": "stdio",
                     "command": sys.executable,
                     "args": ["-m", f"ledgercrew.mcp_servers.{name}"],
-                    "env": {**os.environ, "DATABASE_URL": config.database_url()},
+                    "env": {**os.environ, "DATABASE_URL": self.database_url},
                 }
                 for name in SERVERS
             }

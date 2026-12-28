@@ -18,7 +18,7 @@ function Tour({ close }) {
 export default function Access({ onReady }) {
   const [signup, setSignup] = useState(false);
   const [tour, setTour] = useState(false);
-  const [demo, setDemo] = useState(null);
+  const [mode, setMode] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -26,7 +26,7 @@ export default function Access({ onReady }) {
     try { sessionStorage.removeItem("ledgercrew-key"); } catch { /* Storage disabled */ }
     api("/session").then(async (session) => {
       if (stopped) return;
-      setDemo(session.demo);
+      setMode(session.personal ? "personal" : session.demo ? "demo" : "team");
       if (session.active) {
         const info = await api("/info");
         if (!stopped) onReady(info);
@@ -41,10 +41,10 @@ export default function Access({ onReady }) {
     setError("");
     setBusy(true);
     try {
-      if (signup && demo === null) {
+      if (signup && mode === null) {
         const session = await api("/session");
-        setDemo(session.demo);
-        if (!session.demo) throw new Error("Enter your reviewer key to finish signup.");
+        setMode(session.personal ? "personal" : session.demo ? "demo" : "team");
+        if (!session.demo && !session.personal) throw new Error("Enter your reviewer key to finish signup.");
       }
       await post(signup ? "/signup" : "/login", data);
       onReady(await api("/info"));
@@ -74,15 +74,16 @@ export default function Access({ onReady }) {
     </section>
     <section className="gate">
       <h2>{signup ? "Create account" : "Welcome back"}</h2>
-      <p>{signup ? "Join your team’s review desk." : "Sign in to your invoice workspace."}</p>
+      <p>{signup ? "Create your own invoice workspace." : "Sign in to your invoice workspace."}</p>
       <form onSubmit={submit}>
         <label>Email address<input name="email" type="email" required maxLength={254}
           placeholder="you@company.com" autoComplete="username" /></label>
         <label>Password<input name="password" type="password" required minLength={12} maxLength={256}
           placeholder="At least 12 characters" autoComplete={signup ? "new-password" : "current-password"} /></label>
-        {signup && demo === false && <label>Reviewer key<input required name="invite"
+        {signup && mode === "team" && <label>Reviewer key<input required name="invite"
           type="password" autoComplete="off" placeholder="Provided by your administrator" /></label>}
-        {signup && demo && <p>Shared demo workspace. Use sample data only.</p>}
+        {signup && mode === "personal" && <p>Only you can access your invoices. Storage on this free server is temporary.</p>}
+        {signup && mode === "demo" && <p>Shared demo workspace. Use sample data only.</p>}
         {error && <p role="alert" className="error">{error}</p>}
         <button className="main" disabled={busy}>{busy ? "Please wait…" : signup ? "Create account" : "Sign in"} →</button>
       </form>

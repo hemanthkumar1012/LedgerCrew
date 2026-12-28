@@ -72,8 +72,13 @@ async def advance(engine, case_id: str, token: str, shared: Toolbox | None = Non
     settings = {"configurable": {"thread_id": thread}, "recursion_limit": 40}
     # The servers' background tasks end with an exception group; give the real error instead.
     failure = None
-    tools = contextlib.nullcontext(shared) if shared else Toolbox()
-    async with tools as toolbox, open_checkpointer() as saver:
+    checkpoint = None
+    if config.personal():
+        tools = Toolbox(str(engine.url))
+        checkpoint = engine.url.database + ".checkpoints"
+    else:
+        tools = contextlib.nullcontext(shared) if shared else Toolbox()
+    async with tools as toolbox, open_checkpointer(path=checkpoint) as saver:
         try:
             workflow = graph.build_graph(model, toolbox, saver)
             state = await workflow.aget_state(settings)

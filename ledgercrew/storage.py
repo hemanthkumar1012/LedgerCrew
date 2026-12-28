@@ -10,7 +10,7 @@ def is_postgres() -> bool:
 
 
 @asynccontextmanager
-async def open_checkpointer(setup: bool = False):
+async def open_checkpointer(setup: bool = False, *, path=None):
     if is_postgres():
         from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
@@ -22,5 +22,5 @@ async def open_checkpointer(setup: bool = False):
     else:
         from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
-        async with AsyncSqliteSaver.from_conn_string(config.checkpoint_db()) as saver:
+        async with AsyncSqliteSaver.from_conn_string(path or config.checkpoint_db()) as saver:
             yield saver

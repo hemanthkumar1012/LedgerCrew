@@ -398,3 +398,8 @@ button:not(.main) { border-color:#8fb6ad; }
   .gate { width:min(100%,440px); }
   .gate small { font-size:.78rem; }
 }
+.private-home {
+  max-width:640px; display:grid; gap:18px; justify-items:start; margin:6vh auto;
+  padding:clamp(22px,4vw,48px); background:#ffffff94; backdrop-filter:blur(20px);
+  border-radius:24px; border:1px solid #ffffffce; box-shadow:0 16px 48px #104e4314;
+}

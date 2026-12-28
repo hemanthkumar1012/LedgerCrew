@@ -66,6 +66,8 @@ def limit(request):
 
 
 def identity(scope):
+    if config.personal():
+        return scope if scope.startswith("personal_") else None
     if config.demo():
         return "Demo reviewer" if scope == "demo" else None
     for key, name in config.reviewers().items():
@@ -117,13 +119,16 @@ def issue(request, response, conn, email):
 @router.get("/session")
 def session(request: Request, response: Response):
     response.headers["Cache-Control"] = "no-store"
-    return {"active": bool(current(request)), "demo": config.demo()}
+    return {"active": bool(current(request)), "demo": config.demo(), "personal": config.personal()}
 
 
 @router.post("/signup", status_code=201)
 def signup(data: Credentials, request: Request, response: Response):
     limit(request)
-    scope = "demo" if config.demo() else digest(data.invite.get_secret_value())
+    if config.personal():
+        scope = "personal_" + secrets.token_hex(16)
+    else:
+        scope = "demo" if config.demo() else digest(data.invite.get_secret_value())
     if not identity(scope):
         raise HTTPException(403, "Ask your administrator for a valid reviewer key.")
     email = data.email.lower()
@@ -148,9 +153,19 @@ def login(data: Credentials, request: Request, response: Response):
     with request.app.state.engine.connect() as conn:
         user = conn.execute(sa.select(users).where(users.c.email == email)).first()
     check = derive(data, user.salt if user else bytes(16))
-    if not user or not hmac.compare_digest(check, user.password_hash) or not identity(user.scope):
+    if not user or not hmac.compare_digest(check, user.password_hash):
         raise HTTPException(401, "Invalid email or password, or reviewer access expired.")
     with request.app.state.engine.begin() as conn:
+        if config.personal() and user.scope == "demo":
+            # Upgrade only after password verification. Never inherit public records or sessions.
+            conn.execute(sessions.delete().where(sessions.c.email == email))
+            conn.execute(
+                users.update()
+                .where(users.c.email == email, users.c.scope == "demo")
+                .values(scope="personal_" + secrets.token_hex(16))
+            )
+        elif not identity(user.scope):
+            raise HTTPException(401, "Reviewer access expired.")
         return issue(request, response, conn, email)
 
 

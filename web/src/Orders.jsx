@@ -8,6 +8,7 @@ export default function Orders() {
       <h1>Purchase orders</h1>
       <p>An invoice can only be approved automatically for goods that are received and not yet billed.</p>
       {error && <p className="error">{error.message}</p>}
+      {data?.length === 0 && <p>No purchase orders in this workspace.</p>}
       {data?.map((order) => (
         <div className="order" key={order.po_number}>
           <h2>{order.po_number} <span>{order.vendor}</span></h2>

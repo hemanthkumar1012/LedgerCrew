@@ -20,7 +20,11 @@ The desk on the website shows the real steps of an invoice. The magnifier is the
 
 Choose **Recruiter demo** for a read-only, recorded invoice review. It loads from the web bundle even if the API is asleep.
 
-Choose **Sign up** with your email and a password of 12–256 characters. In private mode, enter your administrator-issued reviewer key from `REVIEWERS`. Your team shares the workspace. Actions use the reviewer name associated with the key. Removing or rotating that key disables the linked account. API clients can still use `X-Reviewer-Key`.
+The live deployment uses `PERSONAL_WORKSPACES=1`, `DEMO=0`, and `UPLOADS=1`. Registration creates an empty private workspace. The recruiter walkthrough uses only the browser recording. Personal mode ignores reviewer keys and disables sample and reset endpoints. A previous demo account can sign in with its password to start fresh if its account record still exists.
+
+Run one API process with a file-backed SQLite database. Keep its parent directory and the adjacent `workspaces/` folder together on persistent storage for durable accounts, invoices and workflow checkpoints. The free deployment has temporary storage. Its local reader expects structured invoice text and no purchase orders are preloaded.
+
+For a separately configured team server, leave personal mode off. Choose **Sign up** with your email and a password of 12–256 characters. In private mode, enter your administrator-issued reviewer key from `REVIEWERS`. Your team shares the workspace. Actions use the reviewer name associated with the key. Removing or rotating that key disables the linked account. API clients can still use `X-Reviewer-Key`.
 
 With `DEMO=1`, registration is open and the sample API remains public. Use a dedicated demo database and fictional data only. Clearing samples leaves accounts intact. Demo accounts cannot authorize private requests.
 

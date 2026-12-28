@@ -46,7 +46,7 @@ export default function AddInvoice({ samples, uploads, onAdded, onClose }) {
           onChange={(e) => e.target.files[0] && upload(e.target.files[0])} />
       </label>}
       {error && <p className="error" role="alert">{error}</p>}
-      <h3>{uploads ? "Or try a sample" : "Choose a sample"}</h3>
+      {samples.length > 0 && <h3>{uploads ? "Or try a sample" : "Choose a sample"}</h3>}
       <div className="samples">
         {samples.map((name) => (
           <button key={name} disabled={busy} onClick={() => add(() => post(`/samples/${name}`))}>

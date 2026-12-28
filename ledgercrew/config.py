@@ -15,9 +15,13 @@ def scripted() -> bool:
     return os.getenv("MODEL", "gemini") == "scripted"
 
 
+def personal() -> bool:
+    return os.getenv("PERSONAL_WORKSPACES") == "1"
+
+
 def demo() -> bool:
     """Anyone may open the website and decide. Only for sample data."""
-    return os.getenv("DEMO") == "1"
+    return not personal() and os.getenv("DEMO") == "1"
 
 
 def uploads() -> bool:

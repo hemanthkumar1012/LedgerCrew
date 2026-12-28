@@ -19,6 +19,7 @@ from .seed import fill, reset
 from .storage import open_checkpointer
 from .tools import SharedToolbox
 from .work import Busy, process
+from .workspaces import Workspaces
 
 log = logging.getLogger("ledgercrew")
 ROOT = Path(__file__).parent.parent
@@ -26,7 +27,7 @@ ROOT = Path(__file__).parent.parent
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    if not config.demo() and not config.reviewers():
+    if not config.personal() and not config.demo() and not config.reviewers():
         raise RuntimeError("Set REVIEWERS=name:key, or DEMO=1 for sample data that anyone may use")
     engine = app.state.engine = db.connect()
     app.state.jobs = set()
@@ -38,9 +39,11 @@ async def lifespan(app: FastAPI):
             empty = conn.execute(sa.select(db.vendors.c.gstin).limit(1)).first() is None
         if empty:
             fill(engine)
-    async with open_checkpointer(setup=True):
-        pass
-    app.state.tools = None if config.redis_url() else SharedToolbox()
+    app.state.workspaces = Workspaces(engine) if config.personal() else None
+    if not config.personal():
+        async with open_checkpointer(setup=True):
+            pass
+    app.state.tools = None if config.personal() or config.redis_url() else SharedToolbox()
     app.state.wake = asyncio.Event()
     app.state.queue_error = None
     if app.state.tools:
@@ -55,22 +58,28 @@ async def lifespan(app: FastAPI):
     await asyncio.gather(*app.state.jobs, return_exceptions=True)
     if app.state.tools:
         await app.state.tools.close()
+    if app.state.workspaces:
+        app.state.workspaces.close()
     engine.dispose()
 
 
-def start_here(app: FastAPI, case_id: str) -> None:
+def start_here(app: FastAPI, case_id: str, workspace=None) -> None:
     """Without Redis the API process does the work itself. Fine for one laptop."""
 
     async def job():
         try:
             async with app.state.free:
-                await process(app.state.engine, case_id, await app.state.tools.get())
+                if workspace is not None:
+                    await process(workspace, case_id)
+                else:
+                    await process(app.state.engine, case_id, await app.state.tools.get())
         except Busy:
             await asyncio.sleep(config.lease_seconds() / 3)
-            start_here(app, case_id)
+            start_here(app, case_id, workspace)
         except Exception:
             log.exception("case %s failed", case_id)
-            app.state.tools.restart()
+            if app.state.tools:
+                app.state.tools.restart()
 
     task = asyncio.create_task(job())
     app.state.jobs.add(task)
@@ -79,6 +88,9 @@ def start_here(app: FastAPI, case_id: str) -> None:
 
 async def keep_sending(app: FastAPI) -> None:
     """Moves messages from the outbox to the queue: at once after a change, and every 2 seconds."""
+    if app.state.workspaces:
+        await app.state.workspaces.dispatch(app, start_here)
+        return
     engine, loop = app.state.engine, asyncio.get_running_loop()
     if app.state.tools:
         def publish(case_id):
@@ -109,6 +121,13 @@ async def keep_sending(app: FastAPI) -> None:
 
 
 def reviewer(request: Request, x_reviewer_key: Annotated[str, Header()] = "") -> str:
+    if config.personal():
+        owner = auth.current(request)
+        if not owner:
+            raise HTTPException(401, "Sign in to continue.")
+        request.state.engine = request.app.state.workspaces.open(owner)
+        return "You"
+    request.state.engine = request.app.state.engine
     if config.demo():
         return "Demo reviewer"
     for key, name in config.reviewers().items():
@@ -122,6 +141,14 @@ def reviewer(request: Request, x_reviewer_key: Annotated[str, Header()] = "") ->
 Reviewer = Annotated[str, Depends(reviewer)]
 app = FastAPI(title="LedgerCrew", lifespan=lifespan)
 app.include_router(auth.router)
+
+
+@app.middleware("http")
+async def private_cache(request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 class Answer(BaseModel):
@@ -140,18 +167,27 @@ def health(request: Request):
 
 @app.get("/api/info")
 def info(name: Reviewer):
-    return {"reviewer": name, "demo": config.demo(), "scripted": config.scripted(),
+    samples = [] if config.personal() else sorted(p.stem for p in (ROOT / "samples").glob("*.txt"))
+    return {"personal": config.personal(), "reviewer": name,
+            "demo": config.demo(), "scripted": config.scripted(),
             "uploads": config.uploads(),
             "model": "scripted" if config.scripted() else config.gemini_model(),
-            "samples": sorted(p.stem for p in (ROOT / "samples").glob("*.txt"))}
+            "samples": samples}
+
+
+def wake(request):
+    if config.personal():
+        request.app.state.workspaces.pending.put_nowait(request.state.engine)
+    else:
+        request.app.state.wake.set()
 
 
 async def open_case(request: Request, name: str, text: str, who: str) -> dict:
-    engine = request.app.state.engine
+    engine = request.state.engine
     if await run_in_threadpool(cases.created_last_hour, engine) >= config.max_cases_per_hour():
         raise HTTPException(429, "Too many invoices in the last hour. Try again later.")
     case_id = await run_in_threadpool(cases.create, engine, name, text, who)
-    request.app.state.wake.set()
+    wake(request)
     return {"case_id": case_id}
 
 
@@ -179,7 +215,7 @@ async def use_sample(request: Request, name: str, who: Reviewer):
 @app.get("/api/cases")
 def list_cases(request: Request, _: Reviewer):
     rows = []
-    for case in cases.recent(request.app.state.engine):
+    for case in cases.recent(request.state.engine):
         view = case["view"]
         invoice = view.get("invoice") or {}
         rows.append({
@@ -192,7 +228,7 @@ def list_cases(request: Request, _: Reviewer):
 
 
 def must_get(request: Request, case_id: str) -> dict:
-    case = cases.get(request.app.state.engine, case_id)
+    case = cases.get(request.state.engine, case_id)
     if case is None:
         raise HTTPException(404, "There is no such case.")
     return case
@@ -216,29 +252,29 @@ async def answer_case(request: Request, case_id: str, answer: Answer, who: Revie
     if answer.action == "correct" and not (answer.po_number or "").strip():
         raise HTTPException(422, "Enter the right purchase order number.")
     fields = {"po_number": answer.po_number.strip().upper()} if answer.po_number else {}
-    saved = await run_in_threadpool(cases.answer, request.app.state.engine, case_id, {
+    saved = await run_in_threadpool(cases.answer, request.state.engine, case_id, {
         "question": answer.question, "action": answer.action, "note": answer.note.strip(),
         "fields": fields, "reviewer": who,
     })
     if not saved:
         raise HTTPException(409, "Someone else has just answered this case.")
-    request.app.state.wake.set()
+    wake(request)
     return {"ok": True}
 
 
 @app.post("/api/cases/{case_id}/retry", status_code=202)
 async def retry_case(request: Request, case_id: str, who: Reviewer):
     await run_in_threadpool(must_get, request, case_id)
-    if not await run_in_threadpool(cases.retry, request.app.state.engine, case_id, who):
+    if not await run_in_threadpool(cases.retry, request.state.engine, case_id, who):
         raise HTTPException(409, "Only a failed case can be tried again.")
-    request.app.state.wake.set()
+    wake(request)
     return {"ok": True}
 
 
 @app.get("/api/cases/{case_id}/history")
 def get_history(request: Request, case_id: str, _: Reviewer):
     must_get(request, case_id)
-    found = history.read(request.app.state.engine, case_id)
+    found = history.read(request.state.engine, case_id)
     fields = ("number", "at", "who", "what", "detail")
     return {"entries": [{k: e[k] for k in fields} for e in found["entries"]],
             "intact": found["broken_at"] is None, "broken_at": found["broken_at"]}
@@ -247,9 +283,10 @@ def get_history(request: Request, case_id: str, _: Reviewer):
 @app.get("/api/system")
 def get_system(request: Request, _: Reviewer):
     state = request.app.state
-    return system.overview(state.engine) | {
-        "queue": {"kind": "inside the website process" if state.tools else "Redis and Celery",
-                  "error": state.queue_error, "waiting": outbox.waiting(state.engine)}}
+    local = state.tools or config.personal()
+    return system.overview(request.state.engine) | {
+        "queue": {"kind": "inside the website process" if local else "Redis and Celery",
+                  "error": state.queue_error, "waiting": outbox.waiting(request.state.engine)}}
 
 
 @app.post("/api/demo/reset")
@@ -271,7 +308,7 @@ def results(_: Reviewer):
 @app.get("/api/orders")
 def orders(request: Request, _: Reviewer):
     o, v, lines = db.purchase_orders, db.vendors, db.po_lines
-    with request.app.state.engine.connect() as conn:
+    with request.state.engine.connect() as conn:
         result = [dict(r) for r in conn.execute(
             sa.select(o.c.po_number, o.c.order_date, v.c.name.label("vendor"))
             .join(v, v.c.gstin == o.c.vendor_gstin).order_by(o.c.po_number)).mappings()]
