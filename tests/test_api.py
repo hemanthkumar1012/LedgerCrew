@@ -154,3 +154,49 @@ def test_servers_are_kept_and_replaced_when_they_die(client):
 
 def test_saved_stress_results_are_served(client):
     assert client.get("/api/results", headers=KEY).json()["total"]["person"] > 0
+
+
+def test_account_lifecycle(client, monkeypatch):
+    login = {"email": "review@example.org", "password": "long test passphrase"}
+    assert client.post("/api/signup", json=login).status_code == 403
+    signup = dict(login, invite="secret-a")
+    assert client.post("/api/signup", json=signup).status_code == 201
+    assert client.get("/api/info").json()["reviewer"] == "Asha"
+    token = client.cookies["lc_session"]
+    assert client.post("/api/signup", json=signup).status_code == 409
+    assert client.post("/api/logout").is_success
+    client.cookies.set("lc_session", token)
+    assert client.get("/api/cases").status_code == 401
+    client.cookies.clear()
+    wrong = dict(login, password="incorrect password")
+    assert client.post("/api/login", json=wrong).status_code == 401
+    assert client.post("/api/login", json=login).is_success
+    assert client.get("/api/cases").is_success
+    monkeypatch.setenv("REVIEWERS", "Ravi:secret-r")
+    assert client.get("/api/cases").status_code == 401
+
+
+def test_demo_account_cannot_enter_private_workspace(client, monkeypatch):
+    login = {"email": "demo@example.org", "password": "long test passphrase"}
+    monkeypatch.setenv("DEMO", "1")
+    assert client.post("/api/signup", json=login).status_code == 201
+    assert client.post("/api/demo/reset").is_success
+    assert client.post("/api/login", json=login).is_success
+    monkeypatch.delenv("DEMO")
+    assert client.get("/api/cases").status_code == 401
+    assert client.post("/api/login", json=login).status_code == 401
+
+
+def test_browser_session_expiry(client, records):
+    from ledgercrew import auth
+
+    login = {"email": "expiry@example.org", "password": "long test passphrase"}
+    assert client.get("/api/session").json()["active"] is False
+    assert client.post("/api/signup", json=dict(login, password="short")).status_code == 422
+    response = client.post("/api/signup", json=dict(login, invite="secret-a"))
+    assert "HttpOnly" in response.headers["set-cookie"]
+    assert client.get("/api/session").json()["active"] is True
+    with records.begin() as conn:
+        conn.execute(auth.sessions.update().values(expires=0))
+    assert client.get("/api/session").json()["active"] is False
+    assert client.get("/api/cases").status_code == 401

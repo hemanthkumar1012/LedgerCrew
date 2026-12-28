@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { api, post, setKey, usePolling } from "./api.js";
+import { api, post, usePolling } from "./api.js";
+import Access from "./Access.jsx";
 import AddInvoice, { SAMPLES } from "./AddInvoice.jsx";
 import CaseView from "./CaseView.jsx";
 import Orders from "./Orders.jsx";
@@ -7,7 +8,6 @@ import Results from "./Results.jsx";
 import System from "./System.jsx";
 
 const Replay = lazy(() => import("./Replay.jsx"));
-const WAKING = 180_000; // milliseconds
 const PAGES = ["orders", "tests", "system"];
 
 const STATUS = {
@@ -50,89 +50,8 @@ function useHash() {
 
 export default function App() {
   const [info, setInfo] = useState(null);
-  const [slow, setSlow] = useState(false);
-  const [problem, setProblem] = useState(null);
-
-  const load = () =>
-    api("/info").then(
-      (data) => {
-        setInfo(data);
-        setProblem(null);
-      },
-      setProblem,
-    );
-  useEffect(() => {
-    // The free server sleeps after a quiet time. Keep asking until it is awake.
-    const giveUp = Date.now() + WAKING;
-    let timer;
-    let stopped = false;
-    async function wake() {
-      try {
-        const data = await api("/info");
-        if (!stopped) setInfo(data);
-      } catch (error) {
-        if (stopped) return;
-        if (error.starting && Date.now() < giveUp) {
-          setSlow(true);
-          timer = setTimeout(wake, 3000);
-        } else setProblem(error);
-      }
-    }
-    wake();
-    const late = setTimeout(() => setSlow(true), 2500);
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-      clearTimeout(late);
-    };
-  }, []);
-
-  if (problem?.status === 401) return <KeyForm onDone={load} />;
-  if (problem)
-    return (
-      <main className="alone">
-        <h1>LedgerCrew</h1>
-        <p>{problem.message}</p>
-        <button onClick={load}>Try again</button>
-      </main>
-    );
-  if (info) return <Desk info={info} />;
-  return slow ? (
-    <main className="waking">
-      <h1>LedgerCrew</h1>
-      <p role="status">
-        The free server is waking up. This can take a minute or two, and the page opens by itself.
-        Until then, here is a recorded check.
-      </p>
-      <Suspense fallback={<div className="stage" />}>
-        <Replay />
-      </Suspense>
-    </main>
-  ) : null;
-}
-
-function KeyForm({ onDone }) {
-  const [value, setValue] = useState("");
-  const [tried, setTried] = useState(false);
-  return (
-    <main className="alone">
-      <h1>LedgerCrew</h1>
-      <form
-        onSubmit={async (event) => {
-          event.preventDefault();
-          setKey(value.trim());
-          await onDone();
-          setTried(true);
-        }}
-      >
-        <label htmlFor="key">Your reviewer key</label>
-        <input id="key" type="password" value={value} autoFocus
-          onChange={(e) => setValue(e.target.value)} />
-        {tried && <p className="error">This key is not known. Ask your admin for the right one.</p>}
-        <button className="main" disabled={!value.trim()}>Open</button>
-      </form>
-    </main>
-  );
+  if (!info) return <Access onReady={setInfo} />;
+  return <Desk info={info} />;
 }
 
 function Desk({ info }) {
@@ -174,9 +93,19 @@ function Desk({ info }) {
             </a>
           ))}
         </nav>
+        <button className="exit" onClick={async () => {
+          try {
+            await post("/logout");
+            history.replaceState(null, "", location.pathname);
+            location.reload();
+          } catch (error) {
+            setResetError(error.message);
+          }
+        }}>Sign out</button>
         <button className="main" onClick={() => setAdding(true)}>Add an invoice</button>
       </header>
-      {info.scripted && (
+      {resetError && <p className="notice error" role="alert">{resetError}</p>}
+      {!resetError && info.scripted && (
         <p className="notice">
           Demo without AI: a fixed script plays the agents. The workflow, tools and rules are real.
         </p>
@@ -201,7 +130,6 @@ function Desk({ info }) {
         {info.demo && list?.length > 0 && (
           <div className="again">
             <button onClick={startAgain}>Clear the demo</button>
-            {resetError && <p className="error" role="alert">{resetError}</p>}
           </div>
         )}
       </aside>

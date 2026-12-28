@@ -13,7 +13,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import cases, config, db, documents, history, outbox, system
+from . import auth, cases, config, db, documents, history, outbox, system
 from .money import rupees
 from .seed import fill, reset
 from .storage import open_checkpointer
@@ -32,6 +32,7 @@ async def lifespan(app: FastAPI):
     app.state.jobs = set()
     app.state.free = asyncio.Semaphore(config.local_jobs())
     db.create_tables(engine)
+    auth.metadata.create_all(engine)
     if config.demo():
         with engine.connect() as conn:
             empty = conn.execute(sa.select(db.vendors.c.gstin).limit(1)).first() is None
@@ -107,17 +108,20 @@ async def keep_sending(app: FastAPI) -> None:
             await asyncio.wait_for(app.state.wake.wait(), 2)
 
 
-def reviewer(x_reviewer_key: Annotated[str, Header()] = "") -> str:
+def reviewer(request: Request, x_reviewer_key: Annotated[str, Header()] = "") -> str:
     if config.demo():
         return "Demo reviewer"
     for key, name in config.reviewers().items():
         if hmac.compare_digest(key.encode(), x_reviewer_key.encode()):
             return name
-    raise HTTPException(401, "Enter your reviewer key.")
+    if name := auth.current(request):
+        return name
+    raise HTTPException(401, "Sign in to continue.")
 
 
 Reviewer = Annotated[str, Depends(reviewer)]
 app = FastAPI(title="LedgerCrew", lifespan=lifespan)
+app.include_router(auth.router)
 
 
 class Answer(BaseModel):

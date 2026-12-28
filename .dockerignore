@@ -5,3 +5,4 @@ data
 web/dist
 **/__pycache__
 evals/runs
+.venv/

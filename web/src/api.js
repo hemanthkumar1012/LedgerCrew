@@ -1,38 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 
-const KEY = "ledgercrew-key";
-
-function savedKey() {
-  try {
-    return sessionStorage.getItem(KEY) || "";
-  } catch {
-    return "";
-  }
-}
-
-let key = savedKey();
-
-export function setKey(value) {
-  key = value;
-  try {
-    sessionStorage.setItem(KEY, value);
-  } catch {
-    // Private windows can block storage. The key then lasts until the page is closed.
-  }
-}
-
 export async function api(path, options = {}) {
   let response;
   try {
     response = await fetch(`/api${path}`, {
       ...options,
-      headers: { ...options.headers, "X-Reviewer-Key": key },
+      cache: "no-store",
     });
   } catch {
     throw new Error("The server cannot be reached. Check your connection and try again.");
   }
   const body = await response.json().catch(() => null);
   if (!response.ok) {
+    if (response.status === 401 && !["/login", "/info"].includes(path)) location.reload();
+    if (response.status === 422 && ["/signup", "/login"].includes(path))
+      throw new Error("Enter a valid email and a password of 12 to 256 characters.");
     const detail = typeof body?.detail === "string" ? body.detail : null;
     // A sleeping server answers like this until it has started.
     const starting = !detail && [502, 503, 504].includes(response.status);

@@ -14,6 +14,18 @@ The desk on the website shows the real steps of an invoice. The magnifier is the
 
 ![The supervisor calls the reader first, then the matcher and risk agents at the same time. Plain-code rules then save clean invoices and send any problem to a person](docs/how-it-works.png)
 
+## Sign in or explore
+
+![LedgerCrew login and recruiter walkthrough](docs/login.png)
+
+Choose **Recruiter demo** for a read-only, recorded invoice review. It loads from the web bundle even if the API is asleep.
+
+Choose **Sign up** with your email and a password of 12–256 characters. In private mode, enter your administrator-issued reviewer key from `REVIEWERS`. Your team shares the workspace. Actions use the reviewer name associated with the key. Removing or rotating that key disables the linked account. API clients can still use `X-Reviewer-Key`.
+
+With `DEMO=1`, registration is open and the sample API remains public. Use a dedicated demo database and fictional data only. Clearing samples leaves accounts intact. Demo accounts cannot authorize private requests.
+
+Serve the website and API on the same HTTPS origin outside local development. Browser sessions expire after eight hours. Sign out to revoke the current session earlier. Login and signup share a per-process limit of 15 attempts per client IP per minute. Email verification and password recovery are not included.
+
 ## Who does what
 
 | Part | Job |
