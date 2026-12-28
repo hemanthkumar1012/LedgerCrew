@@ -119,7 +119,9 @@ export default function Dashboard({ info, list, error, onAdd, query, setQuery })
       )}
       {info.uploads && <UploadTarget empty={list?.length === 0} onAdd={onAdd} />}
       {info.scripted && <p className="quiet">Check the extracted details before approval. The reader uses fixed rules for structured text.</p>}
-      <p className="quiet">Server restarts can clear accounts and files. Keep your originals.</p>
+      <p className="quiet">{info.persistent
+        ? "Invoice text and review history are saved. Keep your original PDF or text files."
+        : "Server restarts can clear accounts and files. Keep your originals."}</p>
     </section>
   );
 }

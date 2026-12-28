@@ -32,7 +32,12 @@ async def lifespan(app: FastAPI):
     engine = app.state.engine = db.connect()
     app.state.jobs = set()
     app.state.free = asyncio.Semaphore(config.local_jobs())
-    db.create_tables(engine)
+    personal_pg = config.personal() and engine.dialect.name == "postgresql"
+    if personal_pg:
+        with engine.begin() as conn:
+            conn.execute(sa.text("CREATE EXTENSION IF NOT EXISTS vector"))
+    else:
+        db.create_tables(engine)
     auth.metadata.create_all(engine)
     if config.demo():
         with engine.connect() as conn:
@@ -40,7 +45,7 @@ async def lifespan(app: FastAPI):
         if empty:
             fill(engine)
     app.state.workspaces = Workspaces(engine) if config.personal() else None
-    if not config.personal():
+    if not config.personal() or personal_pg:
         async with open_checkpointer(setup=True):
             pass
     app.state.tools = None if config.personal() or config.redis_url() else SharedToolbox()
@@ -160,6 +165,9 @@ class Answer(BaseModel):
 
 @app.get("/api/health")
 def health(request: Request):
+    # Render polls this endpoint continuously. Do not wake idle Neon compute.
+    if config.personal() and request.app.state.engine.dialect.name == "postgresql":
+        return {"ok": True, "storage": "postgresql"}
     with request.app.state.engine.connect() as conn:
         conn.execute(sa.text("select 1"))
     return {"ok": True}
@@ -171,6 +179,7 @@ def info(name: Reviewer):
     return {"personal": config.personal(), "reviewer": name,
             "demo": config.demo(), "scripted": config.scripted(),
             "uploads": config.uploads(),
+            "persistent": config.database_url().startswith("postgresql"),
             "model": "scripted" if config.scripted() else config.gemini_model(),
             "samples": samples}
 

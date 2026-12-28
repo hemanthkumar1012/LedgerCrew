@@ -93,7 +93,7 @@ function Desk({ info }) {
       </header>
       {resetError && <p className="notice error" role="alert">{resetError}</p>}
       {!resetError && info.personal && (
-        <p className="notice">Private workspace · Only you can see your invoices · Temporary storage</p>
+        <p className="notice">Private workspace · Only you can see your invoices {info.persistent ? "· Saved in PostgreSQL" : "· Temporary storage"}</p>
       )}
       {!resetError && !info.personal && info.scripted && (
         <p className="notice">

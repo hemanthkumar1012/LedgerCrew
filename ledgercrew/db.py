@@ -141,7 +141,9 @@ def connect(url: str | None = None) -> sa.Engine:
     if url.startswith("sqlite:///"):
         Path(url.removeprefix("sqlite:///")).parent.mkdir(parents=True, exist_ok=True)
         return sa.create_engine(url, connect_args={"timeout": 15})
-    return sa.create_engine(url)
+    if config.personal() and "search_path=" in sa.make_url(url).query.get("options", ""):
+        return sa.create_engine(url, poolclass=sa.pool.NullPool)
+    return sa.create_engine(url, pool_pre_ping=True)
 
 
 def create_tables(engine: sa.Engine) -> None:

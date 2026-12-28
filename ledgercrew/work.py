@@ -69,15 +69,18 @@ async def advance(engine, case_id: str, token: str, shared: Toolbox | None = Non
         case["answer"] = None
     # Each version keeps its own steps. Saving a decision twice is safe, see record_decision.
     thread = case_id if graph.WORKFLOW == 1 else f"{case_id}:v{graph.WORKFLOW}"
-    settings = {"configurable": {"thread_id": thread}, "recursion_limit": 40}
     # The servers' background tasks end with an exception group; give the real error instead.
     failure = None
     checkpoint = None
     if config.personal():
-        tools = Toolbox(str(engine.url))
-        checkpoint = engine.url.database + ".checkpoints"
+        tools = Toolbox(engine.url.render_as_string(hide_password=False))
+        if engine.dialect.name == "postgresql":
+            thread = f"{engine.url.query['options']}:{thread}"
+        else:
+            checkpoint = engine.url.database + ".checkpoints"
     else:
         tools = contextlib.nullcontext(shared) if shared else Toolbox()
+    settings = {"configurable": {"thread_id": thread}, "recursion_limit": 40}
     async with tools as toolbox, open_checkpointer(path=checkpoint) as saver:
         try:
             workflow = graph.build_graph(model, toolbox, saver)

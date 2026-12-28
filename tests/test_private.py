@@ -4,6 +4,7 @@ from ledgercrew.api import app
 
 
 def test_private_desks(tmp_path, monkeypatch):
+    monkeypatch.delenv("NEON_DATABASE_URL", raising=False)
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path}/auth.db")
     monkeypatch.setenv("MODEL", "scripted")
     monkeypatch.setenv("PERSONAL_WORKSPACES", "1")

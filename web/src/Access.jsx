@@ -84,7 +84,7 @@ export default function Access({ onReady }) {
           <button type="button" aria-label={visible ? "Hide password" : "Show password"} onClick={() => setVisible(!visible)}>{visible ? "Hide" : "Show"}</button></div>
         {signup && mode === "team" && <label>Reviewer key<input required name="invite"
           type="password" autoComplete="off" placeholder="Provided by your administrator" /></label>}
-        {signup && mode === "personal" && <p>Only you can access your invoices. Storage on this free server is temporary.</p>}
+        {signup && mode === "personal" && <p>Only you can access your invoices. Keep a copy of your original files.</p>}
         {signup && mode === "demo" && <p>Shared demo workspace. Use sample data only.</p>}
         {error && <p role="alert" className="error">{error}</p>}
         <button className="main" disabled={busy}>{busy ? "Please wait…" : signup ? "Create account" : "Sign in"} →</button>

@@ -22,7 +22,9 @@ Choose **Recruiter demo** for a read-only, recorded invoice review. It loads fro
 
 The live deployment uses `PERSONAL_WORKSPACES=1`, `DEMO=0`, and `UPLOADS=1`. Registration creates an empty private workspace. The recruiter walkthrough uses only the browser recording. Personal mode ignores reviewer keys and disables sample and reset endpoints. A previous demo account can sign in with its password to start fresh if its account record still exists.
 
-Run one API process with a file-backed SQLite database. Keep its parent directory and the adjacent `workspaces/` folder together on persistent storage for durable accounts, invoices and workflow checkpoints. The free deployment has temporary storage. Its local reader expects structured invoice text and no purchase orders are preloaded.
+For durable personal workspaces, set `NEON_DATABASE_URL` on the API service to a dedicated direct PostgreSQL URL with TLS enabled. It takes precedence over `DATABASE_URL` in personal mode. Use an empty database with permission to create schemas and the vector extension. Never commit the URL. One API process runs the private queue. Accounts and sessions use the default schema. Each private workspace gets its own schema, and workflow checkpoints use workspace-specific thread IDs. The app saves extracted text and review records. Keep the original files separately.
+
+Without this variable, local development can use file-backed SQLite. Switching storage does not import old records. To test restart recovery, point `TEST_PERSONAL_POSTGRES` at a disposable empty database and run `pytest tests/test_persistence.py`.
 
 For a separately configured team server, leave personal mode off. Choose **Sign up** with your email and a password of 12–256 characters. In private mode, enter your administrator-issued reviewer key from `REVIEWERS`. Your team shares the workspace. Actions use the reviewer name associated with the key. Removing or rotating that key disables the linked account. API clients can still use `X-Reviewer-Key`.
 

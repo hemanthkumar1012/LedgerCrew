@@ -34,13 +34,16 @@ class Toolbox:
         self.database_url = database_url or config.database_url()
 
     async def __aenter__(self):
+        # Workers must use the scoped URL, never the parent account database.
+        env = dict(os.environ, DATABASE_URL=self.database_url)
+        env.pop("NEON_DATABASE_URL", None)
         client = MultiServerMCPClient(
             {
                 name: {
                     "transport": "stdio",
                     "command": sys.executable,
                     "args": ["-m", f"ledgercrew.mcp_servers.{name}"],
-                    "env": {**os.environ, "DATABASE_URL": self.database_url},
+                    "env": env,
                 }
                 for name in SERVERS
             }

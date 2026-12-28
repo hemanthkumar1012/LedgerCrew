@@ -7,6 +7,11 @@ load_dotenv()
 
 
 def database_url() -> str:
+    if personal() and "NEON_DATABASE_URL" in os.environ:
+        url = os.environ["NEON_DATABASE_URL"].strip()
+        if not url.startswith(("postgresql://", "postgresql+psycopg://")):
+            raise RuntimeError("NEON_DATABASE_URL must be a PostgreSQL connection string")
+        return url.replace("postgresql://", "postgresql+psycopg://", 1)
     return os.getenv("DATABASE_URL", "sqlite:///data/company.db")
 
 
