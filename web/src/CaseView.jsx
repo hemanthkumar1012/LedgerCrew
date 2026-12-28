@@ -1,3 +1,4 @@
+import { PdfActions } from "./PdfLibrary.jsx";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { post, usePolling } from "./api.js";
 import { money } from "./invoices.js";
@@ -65,6 +66,7 @@ export default function CaseView({ personal, id, next, onChange }) {
       <div className="head">
         <div className="case-title">
           <h1>{data.label || view.invoice?.supplier_name || data.name}</h1>
+          {personal && data.has_pdf && <PdfActions id={id} />}
           {personal && <LabelEditor id={id} data={data} refresh={refresh} />}
         </div>
         <p>

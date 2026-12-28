@@ -44,3 +44,35 @@ def test_private_desks(tmp_path, monkeypatch):
         assert client.post(url + "/label", json={"label": ""}).is_success
         assert client.get(url).json()["label"] is None
         assert client.get(url + "/history").json()["intact"]
+
+
+def test_original_pdf_is_private_and_survives_restart(tmp_path, monkeypatch):
+    from .test_api import make_pdf
+
+    monkeypatch.delenv("NEON_DATABASE_URL", raising=False)
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path}/auth.db")
+    monkeypatch.setenv("PERSONAL_WORKSPACES", "1")
+    monkeypatch.setenv("UPLOADS", "1")
+    monkeypatch.setenv("MODEL", "scripted")
+    owner = {"email": "owner@example.org", "password": "an example password"}
+    pdf = make_pdf("Invoice 123")
+    with TestClient(app) as client:
+        assert client.post("/api/signup", json=owner).is_success
+        response = client.post("/api/cases", files={"file": ("café 123.pdf", pdf)})
+        path = "/api/cases/" + response.json()["case_id"]
+        assert client.get(path).json()["has_pdf"]
+        assert client.get("/api/pdfs").json()[0]["case_id"] == response.json()["case_id"]
+    with TestClient(app) as client:
+        assert client.get(path + "/pdf").status_code == 401
+        assert client.post("/api/login", json=owner).is_success
+        for suffix, mode in [("", "inline"), ("?download=true", "attachment")]:
+            result = client.get(path + "/pdf" + suffix)
+            assert result.content == pdf
+            assert result.headers["content-type"] == "application/pdf"
+            assert result.headers["content-disposition"].startswith(mode)
+            assert "caf%C3%A9%20123.pdf" in result.headers["content-disposition"]
+            assert "no-store" in result.headers["cache-control"]
+        assert client.post("/api/signup", json=dict(owner, email="other@example.org")).is_success
+        assert client.get("/api/pdfs").json() == []
+        assert client.get(path + "/pdf").status_code == 404
+        assert client.get(path + "/pdf?download=true").status_code == 404

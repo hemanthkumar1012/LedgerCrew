@@ -544,3 +544,16 @@ dialog::backdrop { backdrop-filter:blur(7px); }
 .export-bar button:hover:enabled { background:#173626; }
 @media(min-width:761px) { .search-tools { grid-template-columns:minmax(0,1fr) auto auto; } }
 @media(max-width:760px) { .search-tools { grid-template-columns:1fr; } }
+
+.library-heading, .pdf-actions { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.library-heading { justify-content:space-between; }
+.pdf-library[open] { max-height:85dvh; grid-template-rows:auto auto minmax(0,auto); }
+.pdf-library ul { overflow:auto; min-height:0; }
+.pdf-library li { padding:16px 0; border-top:1px solid var(--rule); overflow-wrap:anywhere; }
+.pdf-library li > a { font-weight:700; }
+.pdf-library small { display:block; color:var(--soft); margin-top:4px; }
+.pdf-actions { margin:10px 0; }
+.pdf-actions a { background:#d6efe8; color:#104e43; border-radius:10px; padding:10px 12px;
+  font-size:.875rem; font-weight:600; text-decoration:none; }
+.pdf-actions a:hover { background:#b5e4d7; }
+@media(max-width:420px) { .pdf-actions a { font-size:.8rem; padding:10px 8px; } }

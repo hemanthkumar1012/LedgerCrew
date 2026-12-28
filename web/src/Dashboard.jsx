@@ -1,3 +1,4 @@
+import PdfLibrary from "./PdfLibrary.jsx";
 import { useState } from "react";
 import { STATUS, downloadCsv, money, selectInvoices, sorts, statusOf } from "./invoices.js";
 import { Status } from "./Status.jsx";
@@ -78,7 +79,7 @@ export default function Dashboard({ info, list, error, onAdd, query, setQuery })
   return (
     <section className="private-home">
       <div className="overview-title">
-        <h1>Invoice overview</h1>
+        <div className="library-heading"><h1>Invoice overview</h1><PdfLibrary /></div>
         <p className="quiet">Your 100 most recent invoices</p>
       </div>
       {error && <p role="alert" className="error">{error.message}</p>}
@@ -120,7 +121,7 @@ export default function Dashboard({ info, list, error, onAdd, query, setQuery })
       {info.uploads && <UploadTarget empty={list?.length === 0} onAdd={onAdd} />}
       {info.scripted && <p className="quiet">Check the extracted details before approval. The reader uses fixed rules for structured text.</p>}
       <p className="quiet">{info.persistent
-        ? "Invoice text and review history are saved. Keep your original PDF or text files."
+        ? "New PDF uploads are saved in your private library. Keep a separate backup of important files."
         : "Server restarts can clear accounts and files. Keep your originals."}</p>
     </section>
   );

@@ -9,6 +9,8 @@ from fastapi.testclient import TestClient
 
 from ledgercrew.api import app
 
+from .test_api import make_pdf
+
 
 @pytest.mark.skipif(not os.getenv("TEST_PERSONAL_POSTGRES"), reason="needs dedicated Postgres")
 def test_postgres_restart(monkeypatch):
@@ -18,12 +20,12 @@ def test_postgres_restart(monkeypatch):
     monkeypatch.setenv("UPLOADS", "1")
     monkeypatch.setenv("SCRIPTED_DELAY", "0")
     user = {"email": f"{uuid.uuid4().hex}@example.org", "password": uuid.uuid4().hex}
-    sample = Path("samples/05_price_raised.txt").read_bytes()
+    sample = make_pdf(Path("samples/05_price_raised.txt").read_text(encoding="utf-8"))
     with TestClient(app) as client:
         assert client.get("/api/health").json()["storage"] == "postgresql"
         assert client.post("/api/signup", json=user).is_success
         assert client.get("/api/info").json()["persistent"]
-        response = client.post("/api/cases", files={"file": ("check.txt", sample)})
+        response = client.post("/api/cases", files={"file": ("check.pdf", sample)})
         path = "/api/cases/" + response.json()["case_id"]
         assert client.post(path + "/label", json={"label": "Saved"}).is_success
         for _ in range(90):
@@ -34,6 +36,7 @@ def test_postgres_restart(monkeypatch):
         assert case["status"] == "waiting", case.get("error")
     with TestClient(app) as client:
         assert client.post("/api/login", json=user).is_success
+        assert client.get(path + "/pdf?download=true").content == sample
         assert client.get(path).json()["label"] == "Saved"
         assert client.get(path + "/history").json()["intact"]
         assert client.get("/api/cases").json()[0]["case_id"] == case["case_id"]

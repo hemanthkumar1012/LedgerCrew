@@ -6,9 +6,10 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Literal
+from urllib.parse import quote
 
 import sqlalchemy as sa
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -191,11 +192,12 @@ def wake(request):
         request.app.state.wake.set()
 
 
-async def open_case(request: Request, name: str, text: str, who: str) -> dict:
+async def open_case(request: Request, name: str, text: str, who: str,
+                    pdf: bytes | None = None) -> dict:
     engine = request.state.engine
     if await run_in_threadpool(cases.created_last_hour, engine) >= config.max_cases_per_hour():
         raise HTTPException(429, "Too many invoices in the last hour. Try again later.")
-    case_id = await run_in_threadpool(cases.create, engine, name, text, who)
+    case_id = await run_in_threadpool(cases.create, engine, name, text, who, pdf=pdf)
     wake(request)
     return {"case_id": case_id}
 
@@ -210,7 +212,8 @@ async def upload(request: Request, file: UploadFile, who: Reviewer):
         text = await run_in_threadpool(documents.read_file, name, data)
     except documents.Unreadable as error:
         raise HTTPException(422, str(error)) from None
-    return await open_case(request, name, text, who)
+    pdf = data if config.personal() and data.startswith(b"%PDF") else None
+    return await open_case(request, name, text, who, pdf)
 
 
 @app.post("/api/samples/{name}", status_code=202)
@@ -248,8 +251,42 @@ def must_get(request: Request, case_id: str) -> dict:
 def get_case(request: Request, case_id: str, _: Reviewer):
     case = must_get(request, case_id)
     return {k: case[k] for k in ("case_id", "name", "status", "created", "document", "error")} | {
-        "view": case["view"], "label": case["label"]
+        "view": case["view"], "label": case["label"], "has_pdf": case["has_pdf"]
     }
+
+
+@app.get("/api/pdfs")
+def pdf_archive(request: Request, _: Reviewer):
+    if not config.personal():
+        raise HTTPException(404, "Private workspace required.")
+    c = db.cases.c
+    query = (sa.select(c.case_id, c.name, c.label, c.created)
+             .join(db.pdfs, db.pdfs.c.case_id == c.case_id).order_by(c.created.desc()))
+    with request.state.engine.connect() as conn:
+        return [dict(row) for row in conn.execute(query).mappings()]
+
+
+@app.get("/api/cases/{case_id}/pdf")
+def original_pdf(request: Request, case_id: str, _: Reviewer, download: bool = False):
+    if not config.personal():
+        raise HTTPException(404, "Private workspace required.")
+    query = (sa.select(db.cases.c.name, db.pdfs.c.content)
+             .join(db.pdfs, db.pdfs.c.case_id == db.cases.c.case_id)
+             .where(db.cases.c.case_id == case_id))
+    with request.state.engine.connect() as conn:
+        row = conn.execute(query).first()
+    if row is None:
+        raise HTTPException(404, "No original PDF available.")
+    name = row.name.replace(chr(92), "/").split("/")[-1]
+    if not name.lower().endswith(".pdf"):
+        name += ".pdf"
+    mode = "attachment" if download else "inline"
+    return Response(row.content, media_type="application/pdf", headers={
+        "Content-Disposition": f"{mode}; filename*=UTF-8''{quote(name, safe='')}",
+        "X-Content-Type-Options": "nosniff",
+        "Cross-Origin-Resource-Policy": "same-origin",
+        "Content-Security-Policy": "frame-ancestors 'self'",
+    })
 
 
 class Label(BaseModel):

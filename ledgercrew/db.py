@@ -94,6 +94,14 @@ cases = sa.Table(
     sa.Column("seal", sa.String, nullable=False, server_default=""),
 )
 
+# Keep binary payloads out of case polling, workflow state and audit entries.
+pdfs = sa.Table(
+    "invoice_pdfs",
+    metadata,
+    sa.Column("case_id", sa.ForeignKey("cases.case_id", ondelete="CASCADE"), primary_key=True),
+    sa.Column("content", sa.LargeBinary, nullable=False),
+)
+
 # Messages for the queue. They are written together with the change that needs them, and sent
 # afterwards. So a change is never saved without its message, even when the queue is down.
 outbox = sa.Table(

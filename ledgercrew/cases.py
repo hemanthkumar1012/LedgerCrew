@@ -22,13 +22,16 @@ from .graph import WORKFLOW
 t = db.cases
 
 
-def create(engine, name: str, document: str, who: str = "system") -> str:
+def create(engine, name: str, document: str, who: str = "system", *,
+           pdf: bytes | None = None) -> str:
     case_id = uuid.uuid4().hex[:12]
     with engine.begin() as conn:
         conn.execute(t.insert().values(
             case_id=case_id, name=name, document=document, status="queued",
             created=time.time(), view={}, workflow=WORKFLOW,
         ))
+        if pdf is not None:
+            conn.execute(db.pdfs.insert().values(case_id=case_id, content=pdf))
         history.add(conn, case_id, who, "added", name=name)
         _message(conn, case_id)
     return case_id
@@ -49,7 +52,9 @@ def created_last_hour(engine) -> int:
 
 def get(engine, case_id: str) -> dict | None:
     with engine.connect() as conn:
-        row = conn.execute(sa.select(t).where(t.c.case_id == case_id)).mappings().first()
+        has_pdf = sa.exists().where(db.pdfs.c.case_id == t.c.case_id)
+        query = sa.select(t, has_pdf.label("has_pdf")).where(t.c.case_id == case_id)
+        row = conn.execute(query).mappings().first()
     return dict(row) if row else None
 
 
